@@ -37,11 +37,15 @@ Database SQLite dibuat otomatis pada folder `data/` saat server dijalankan. Data
 - Membuat, mengedit, dan menghapus event.
 - Membuat, mengedit, dan menghapus jadwal pertandingan.
 - Mengunggah logo PNG, JPG, atau WEBP untuk tim home dan away pada setiap pertandingan.
-- Menampilkan lineup dan ofisial yang sudah tersimpan pada detail jadwal website; fitur impor lineup sementara disembunyikan dari panel admin.
+- Menampilkan profil skuad tiap peserta per kategori, termasuk foto pemain, nomor punggung, posisi, foto pelatih, dan jabatan ofisial.
+- Menghubungkan peserta yang dipilih di form pertandingan dengan logo tim, roster pemain, dan pencatat gol.
 - Mengimpor daftar peserta setiap event dari Excel, termasuk nama dan logo tim; halaman event menampilkan jumlah serta daftar logo peserta dengan navigasi khusus.
-- Membuka jadwal dan seluruh hasil khusus turnamen langsung dari tombol **LIHAT JADWAL** pada kartu event.
+- Membuka jadwal dan hasil khusus event dari tombol **DETAIL PERTANDINGAN**. Setiap jadwal/hasil dapat dibuka untuk melihat pencetak gol dan kartu tanpa menampilkan pencetak gol di daftar pertandingan.
 - Membuat beberapa kategori/divisi untuk satu event, menetapkan kategori pada tiap pertandingan, dan menampilkan fixture per kategori pada halaman event tersendiri.
 - Mengisi atau mengosongkan skor; skor yang diisi akan tampil pada bagian hasil.
+- Mencatat pencetak gol pertandingan selesai dari roster pemain tim dan menampilkan leaderboard top scorer per event/kategori.
+- Mencatat kartu kuning dan merah dari roster pemain pada pertandingan selesai.
+- Mengisi babak dan menit setiap gol/kartu serta memilih Man of the Match dari roster kedua tim; detail pertandingan memisahkan kejadian Babak 1 dan Babak 2, dan pemain dapat dicatat mencetak gol lebih dari sekali.
 - Mengatur fase pertandingan (grup, gugur, atau lainnya), skor, dan adu penalti.
 - Menyimpan otomasi klasemen, kelolosan, dan bagan gugur untuk konfigurasi kompetisi yang sudah tersimpan; pengaturan klasemen sementara disembunyikan dari panel admin.
 - Mengatur status pertandingan, babak, lapangan, dan event terkait. Nama grup tidak lagi wajib; pertandingan fase grup tanpa nama grup dihitung bersama dalam satu klasemen "Liga".
@@ -57,24 +61,22 @@ Logo tim dapat ditambahkan atau diganti melalui form tambah/edit pertandingan. S
 2. Pada form pertandingan pilih event, kategori, dan isi jadwal, tim, serta skor seperti biasa.
 3. Tampilan publik klasemen/bagan dan pengaturan klasemen di admin untuk sementara disembunyikan. Otomasi serta konfigurasi kompetisi yang sudah tersimpan tidak dihapus.
 
-### Lineup dan ofisial pertandingan
-Lineup/ofisial yang sudah tersimpan tetap dapat dilihat pada jadwal publik melalui tombol **Lineup & ofisial tim**. Form impor lineup sementara disembunyikan dari panel admin; data yang sudah tersimpan tidak dihapus.
+### Peserta, roster, dan leaderboard
+1. Tambahkan kategori/divisi pada event. Pendaftaran hanya bisa memilih kategori yang tersedia.
+2. Buat link pendaftaran event dari panel admin dan bagikan kepada calon peserta. Form meminta nama/logo tim, data dan foto pemain (nomor punggung serta posisi), serta data dan foto pelatih/ofisial beserta jabatannya.
+3. Setujui pendaftaran untuk menampilkan tim dan roster pada halaman event. Setiap kategori memiliki daftar tim tersendiri; klik tim untuk membuka profilnya.
+4. Saat membuat pertandingan, pilih tim terdaftar untuk memasang logonya. Setelah mengisi skor akhir, catat pencetak gol, jumlah gol, babak dan menit setiap kejadian, kartu, serta Man of the Match. Pemain yang sama dapat dicatat beberapa kali untuk gol yang berbeda. Total gol yang dicatat harus sama dengan skor akhir.
+5. Halaman event menampilkan pencetak gol terbanyak berdasarkan hasil pertandingan selesai, dengan filter kategori.
 
-### Impor peserta tim event
-1. Masuk ke `/admin`, lalu pada panel **EVENT** buka bagian **Impor peserta tim event dari Excel**.
-2. Pilih event dan unduh template peserta. Isi satu baris untuk setiap tim pada sheet `Data`.
-3. Masukkan logo PNG/JPG ke kolom **Logo Tim** pada baris yang sama dengan nama tim.
-4. Unggah file `.xlsx`. Impor akan mengganti seluruh daftar peserta event yang dipilih.
-5. Saat membuat jadwal pertandingan, pilih event lalu pilih tim home dan away dari daftar peserta. Logo setiap tim terpasang otomatis; tim yang tidak terdaftar dapat dimasukkan secara manual.
-6. Halaman event menampilkan jumlah peserta, nama, dan logo tim pada navigasi **PESERTA TIM**. Daftar peserta terbatas 200 tim per event, dengan ukuran maksimal 1 MB per logo dan total 8 MB.
+Foto tim, pemain, dan ofisial menerima PNG, JPG, atau WEBP maksimal 1 MB per file dan disimpan pada folder `team-logos/` dalam `DATA_DIR`. Pastikan hosting memakai penyimpanan persisten.
 
 ### Pendaftaran tim lewat link event
 1. Di `/admin`, buka pengaturan pendaftaran pada event dan buat link khusus. Salin link untuk dibagikan kepada calon peserta.
-2. Peserta membuka link, mengisi nama tim, dan mengunggah logo PNG/JPG/WEBP (maksimal 1 MB). Pendaftaran menunggu persetujuan admin.
+2. Peserta membuka link, memilih kategori, mengisi nama tim, mengunggah logo, lalu melengkapi roster pemain dan pelatih/ofisial beserta foto masing-masing. Setiap foto maksimal 1 MB. Pendaftaran menunggu persetujuan admin.
 3. Admin dapat menyetujui pendaftaran untuk menambahkan tim ke daftar peserta, atau menolaknya. Pendaftaran yang ditolak langsung dihapus dan tidak ditampilkan lagi di panel.
 4. Pendaftaran tim yang sudah disetujui dapat dihapus dari daftar peserta event melalui tombol **Hapus tim**. Jadwal pertandingan tetap tersimpan.
 5. Gunakan tombol ekspor Excel untuk mengunduh daftar pendaftar yang masih menunggu, peserta yang disetujui, dan logo.
-6. Link pendaftaran dapat dinonaktifkan atau diganti kapan saja; link lama langsung tidak berlaku. Impor peserta manual tetap tersedia dan menggantikan daftar peserta event.
+6. Link pendaftaran dapat dinonaktifkan atau diganti kapan saja; link lama langsung tidak berlaku.
 
 ## Sebelum dipublikasikan ke internet
 - Wajib gunakan HTTPS dan set `NODE_ENV=production`.

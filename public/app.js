@@ -43,7 +43,7 @@
       <h3>${escapeHtml(e.title)}</h3><p>${escapeHtml(e.description || 'Pantau informasi terbaru event ini melalui kanal resmi IFL Event.')}</p>
       <div class="event-foot"><span>⌖ ${escapeHtml(e.location || 'Pontianak')}<br>${escapeHtml(dateText)}</span><strong>↗</strong></div>
       ${(e.categories||[]).length?`<div class="event-category-list">${e.categories.map(category=>`<span>${escapeHtml(category)}</span>`).join('')}</div>`:''}
-      <a class="event-schedule-btn" href="/event/${encodeURIComponent(e.id)}">LIHAT JADWAL <span>↗</span></a>
+      <a class="event-schedule-btn" href="/event/${encodeURIComponent(e.id)}">DETAIL PERTANDINGAN <span>↗</span></a>
     </article>`;
   }
   function render() {

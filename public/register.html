@@ -9,8 +9,9 @@
   <title>Pendaftaran Tim — IFL Event</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/rosters.css">
   <script src="/register.js" defer></script>
 </head>
 <body class="registration-body">
@@ -28,11 +29,15 @@
       <p class="event-detail-type" id="registrationEventType">PENDAFTARAN TIM</p>
       <h1 id="registrationEventTitle">Memuat event...</h1>
       <p class="registration-event-meta" id="registrationEventMeta"></p>
-      <p class="registration-copy">Isi nama tim dan unggah logo. Pendaftaran akan ditinjau panitia sebelum tim ditampilkan di daftar peserta.</p>
+      <p class="registration-copy">Isi identitas tim, kategori, data pemain, pelatih, dan ofisial. Foto yang disetujui akan ditampilkan di halaman event; unggah foto yang sudah mendapat izin.</p>
       <form id="registrationForm">
         <div class="form-field">
           <label for="teamName">NAMA TIM *</label>
           <input id="teamName" name="team_name" required maxlength="100" autocomplete="organization" placeholder="Contoh: Fafage Academy">
+        </div>
+        <div class="form-field">
+          <label for="registrationCategory">KATEGORI EVENT *</label>
+          <select id="registrationCategory" required><option value="">Memuat kategori...</option></select>
         </div>
         <div class="form-field">
           <label for="teamLogo">LOGO TIM (PNG, JPG, WEBP) *</label>
@@ -40,6 +45,18 @@
           <small class="password-hint">Ukuran maksimal 1 MB. Unggah hanya logo yang boleh digunakan untuk keperluan event.</small>
           <div class="registration-logo-preview" id="logoPreview" hidden><img id="logoPreviewImage" alt="Pratinjau logo tim"><span id="logoFileName"></span></div>
         </div>
+        <section class="registration-roster-section">
+          <h2>DAFTAR PEMAIN</h2>
+          <p class="password-hint">Isi nama, nomor punggung, posisi, dan foto setiap pemain (maksimal 30 pemain).</p>
+          <div id="registrationPlayers"></div>
+          <button class="admin-btn secondary" id="addRegistrationPlayer" type="button">+ TAMBAH PEMAIN</button>
+        </section>
+        <section class="registration-roster-section">
+          <h2>PELATIH & OFISIAL</h2>
+          <p class="password-hint">Minimal satu pelatih dan satu ofisial, masing-masing dengan foto.</p>
+          <div id="registrationStaff"></div>
+          <button class="admin-btn secondary" id="addRegistrationStaff" type="button">+ TAMBAH PELATIH / OFISIAL</button>
+        </section>
         <button class="admin-btn" id="submitRegistration" type="submit">KIRIM PENDAFTARAN ↗</button>
         <p class="form-message" id="registrationMessage" role="status"></p>
       </form>

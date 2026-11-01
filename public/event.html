@@ -8,8 +8,9 @@
   <title>Jadwal Event — IFL Event</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/rosters.css">
   <script src="/event.js" defer></script>
 </head>
 <body>
@@ -21,9 +22,6 @@
     </a>
     <a class="admin-back" href="/">← KEMBALI KE SEMUA EVENT</a>
   </header>
-  <nav class="event-detail-nav" aria-label="Navigasi event">
-    <div class="section-wrap"><a href="#schedule">JADWAL & HASIL</a></div>
-  </nav>
   <main>
     <section class="event-detail-hero section-wrap">
       <p class="eyebrow"><span class="live-dot"></span> OFFICIAL EVENT MATCH CENTER</p>
@@ -32,15 +30,46 @@
       <p class="event-detail-description" id="eventDescription"></p>
       <div class="event-detail-meta"><span id="eventDates"></span><span id="eventLocation"></span><span id="eventStatus"></span></div>
     </section>
-    <section class="schedule-section event-match-center" id="schedule">
+    <nav class="event-detail-nav" aria-label="Navigasi data event">
+      <div class="section-wrap" role="tablist" aria-label="Informasi event">
+        <button class="event-tab" id="tabParticipants" type="button" role="tab" aria-selected="true" aria-controls="participants" data-view="participants" tabindex="0"><svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-3a4 4 0 0 1 0 8m5 5v-2a4 4 0 0 0-3-3.87"/></svg>PESERTA</button>
+        <button class="event-tab" id="tabLeaderboard" type="button" role="tab" aria-selected="false" aria-controls="leaderboard" data-view="leaderboard" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M8 21h8m-4-4v4m-6-17h12v5a6 6 0 0 1-12 0V4Zm0 2H3v2a5 5 0 0 0 5 5m8-7h5v2a5 5 0 0 1-5 5"/></svg>LEADERBOARD</button>
+        <button class="event-tab" id="tabSchedule" type="button" role="tab" aria-selected="false" aria-controls="schedule" data-view="schedule" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18m-9 3 2 2-2 2"/></svg>JADWAL & HASIL</button>
+      </div>
+    </nav>
+    <section class="schedule-section event-feature-panel event-participants-section" id="participants" role="tabpanel" aria-labelledby="tabParticipants" tabindex="0">
       <div class="section-wrap">
-        <div class="section-heading"><div><p class="eyebrow">COMPETITION DIVISIONS</p><h2>KATEGORI <span>EVENT</span></h2></div><p class="section-note">Pilih kategori untuk melihat<br>jadwal dan hasil pertandingannya.</p></div>
+        <div class="section-heading"><div><p class="eyebrow">REGISTERED SQUADS</p><h2>DAFTAR <span>PESERTA</span></h2></div><p class="section-note">Pilih kategori lalu klik nama tim<br>untuk melihat pemain dan ofisial.</p></div>
+        <div class="event-category-filters" id="participantCategoryFilters" role="group" aria-label="Kategori peserta"></div>
+        <div class="participant-grid" id="participantList"><div class="loading-card">Memuat daftar peserta...</div></div>
+      </div>
+    </section>
+    <section class="schedule-section event-feature-panel event-leaderboard-section" id="leaderboard" role="tabpanel" aria-labelledby="tabLeaderboard" tabindex="0" hidden>
+      <div class="section-wrap">
+        <div class="section-heading"><div><p class="eyebrow">GOLDEN BOOT RACE</p><h2>TOP <span>SCORER</span></h2></div><p class="section-note">Pencetak gol dari pertandingan<br>yang sudah selesai.</p></div>
+        <div class="event-category-filters" id="leaderboardCategoryFilters" role="group" aria-label="Kategori leaderboard"></div>
+        <div class="leaderboard-podium" id="leaderboardPodium"></div>
+        <div class="leaderboard-list" id="leaderboardList"><div class="loading-card">Memuat leaderboard...</div></div>
+      </div>
+    </section>
+    <section class="schedule-section event-feature-panel event-match-center" id="schedule" role="tabpanel" aria-labelledby="tabSchedule" tabindex="0" hidden>
+      <div class="section-wrap">
+        <div class="section-heading"><div><p class="eyebrow">FIXTURE / MATCHDAY</p><h2>JADWAL <span>& HASIL</span></h2></div><p class="section-note">Jadwal pertandingan dan hasil<br>resmi setiap kategori.</p></div>
         <div class="event-category-filters" id="eventCategoryFilters" role="group" aria-label="Kategori pertandingan"></div>
-        <div class="section-heading event-match-heading"><div><p class="eyebrow">FIXTURE / MATCHDAY</p><h2>JADWAL <span>PERTANDINGAN</span></h2></div><p class="section-note" id="matchSummary">Jadwal resmi turnamen.</p></div>
+        <div class="event-date-filters" id="scheduleDateFilters" role="group" aria-label="Filter tanggal pertandingan"></div>
+        <div class="section-heading event-match-heading"><div><p class="eyebrow">PERTANDINGAN</p><h2>DAFTAR <span>PERTANDINGAN</span></h2></div><p class="section-note" id="matchSummary">Jadwal resmi turnamen.</p></div>
         <div class="match-list" id="matchList"><div class="loading-card">Memuat jadwal pertandingan...</div></div>
       </div>
     </section>
   </main>
+  <dialog class="team-roster-dialog" id="teamRosterDialog" aria-labelledby="teamRosterTitle">
+    <button class="dialog-close" id="closeTeamRoster" type="button" aria-label="Tutup">×</button>
+    <div id="teamRosterContent"></div>
+  </dialog>
+  <dialog class="match-detail-dialog" id="matchDetailDialog" aria-label="Detail pertandingan">
+    <button class="dialog-close" id="closeMatchDetail" type="button" aria-label="Tutup">×</button>
+    <div id="matchDetailContent"></div>
+  </dialog>
   <footer class="site-footer"><a class="footer-brand" href="/">IFL<span>EVENT</span></a><p>BUILT FOR THE GAME. ROOTED IN THE COMMUNITY.</p><span>© <span id="year"></span> IFL Event × Fafage Academy Pontianak</span><a class="admin-link" href="/admin">ADMIN ↗</a></footer>
 </body>
 </html>

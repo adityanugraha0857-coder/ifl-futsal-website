@@ -224,25 +224,12 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.equal(eventAfterTeamRemoval.participants.length, 0);
     assert.ok((await request('/api/admin/data')).matches.some(match => match.id === rosterMatch.id));
 
-    const importedEvent = await request('/api/admin/events', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: 'Peserta Impor Test',
-        category: 'Turnamen',
-        categories: ['Open'],
-        start_date: '2026-10-29',
-        end_date: '2026-10-31'
-      })
+    const participantTemplateResponse = await fetch(`${baseUrl}/api/admin/participants/template`, {
+      headers: { Cookie: cookie }
     });
-    const participantWorkbook = new ExcelJS.Workbook();
-    const participantSheet = participantWorkbook.addWorksheet('Data');
-    participantSheet.addRow(['Nama Tim', 'Logo Tim']);
-    participantSheet.addRow(['Tim Excel', '']);
-    const participantImageId = participantWorkbook.addImage({ buffer: logo, extension: 'png' });
-    participantSheet.addImage(participantImageId, { tl: { col: 1, row: 1 }, ext: { width: 48, height: 48 } });
-    const participantWorkbookBuffer = Buffer.from(await participantWorkbook.xlsx.writeBuffer());
+    assert.equal(participantTemplateResponse.status, 404);
     const participantImportResponse = await fetch(
-      `${baseUrl}/api/admin/events/${importedEvent.id}/participants/import`,
+      `${baseUrl}/api/admin/events/${event.id}/participants/import`,
       {
         method: 'POST',
         headers: {
@@ -250,29 +237,10 @@ test('stores group results, creates a bracket, and advances winners automaticall
           Origin: baseUrl,
           'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         },
-        body: participantWorkbookBuffer
+        body: Buffer.alloc(0)
       }
     );
-    assert.equal(participantImportResponse.status, 200);
-    const importedRosterMatch = await request('/api/admin/matches', {
-      method: 'POST',
-      body: JSON.stringify({
-        event_id: importedEvent.id,
-        event_category: 'Open',
-        match_date: '2026-10-29',
-        home_team: 'Tim Excel',
-        away_team: 'Tim Manual',
-        phase: 'other'
-      })
-    });
-    const importedRosterData = await request('/api/admin/data');
-    const importedTeam = importedRosterData.event_teams.find(team =>
-      team.event_id === importedEvent.id && team.team_name === 'Tim Excel'
-    );
-    const importedMatch = importedRosterData.matches.find(match => match.id === importedRosterMatch.id);
-    assert.ok(importedTeam?.logo_name);
-    assert.equal(importedMatch.home_logo, importedTeam.logo_name);
-    assert.equal(importedMatch.away_logo, null);
+    assert.equal(participantImportResponse.status, 404);
 
     const rotatedLink = await request(`/api/admin/events/${event.id}/registration-link`, { method: 'PUT' });
     const oldLinkInfo = await fetch(`${baseUrl}/api/public/registrations/${registrationLink.token}`);
@@ -506,6 +474,266 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.equal(blankGroupData.standings.Open.length, 1);
     assert.equal(blankGroupData.standings.Open[0].name, 'Liga');
     assert.deepEqual(blankGroupData.standings.Open[0].teams.map(team => team.team), ['Tim Satu', 'Tim Dua']);
+
+    const rosterEvent = await request('/api/admin/events', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Event Roster Test',
+        categories: ['Open', 'U-15'],
+        start_date: '2026-10-29'
+      })
+    });
+    const rosterLink = await request(`/api/admin/events/${rosterEvent.id}/registration-link`, {
+      method: 'PUT'
+    });
+    const rosterSubmitted = await fetch(
+      `${baseUrl}/api/public/registrations/${rosterLink.token}?team_name=${encodeURIComponent('Tim Foto')}&event_category=U-15&require_roster=1`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'image/png', Origin: baseUrl },
+        body: logo
+      }
+    );
+    assert.equal(rosterSubmitted.status, 201);
+    const rosterRegistration = await rosterSubmitted.json();
+    const incompleteApproval = await fetch(
+      `${baseUrl}/api/admin/participant-registrations/${rosterRegistration.registration_id}`,
+      {
+        method: 'PUT',
+        headers: {
+          Cookie: cookie,
+          Origin: baseUrl,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ status: 'approved' })
+      }
+    );
+    assert.equal(incompleteApproval.status, 409);
+    for (const [kind, index] of [['player', 0], ['staff', 0], ['staff', 1]]) {
+      await request(`/api/public/registrations/${rosterLink.token}/${rosterRegistration.registration_id}/photos/${kind}/${index}`, {
+        method: 'PUT',
+        body: logo,
+        headers: { 'Content-Type': 'image/png' }
+      });
+    }
+    await request(`/api/public/registrations/${rosterLink.token}/${rosterRegistration.registration_id}/roster`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        event_category: 'U-15',
+        players: [{ name: 'Pemain Utama', number: 9999, position: 'Flank' }],
+        staff: [
+          { name: 'Pelatih Utama', role: 'Pelatih', position: 'Pelatih kepala' },
+          { name: 'Ofisial Utama', role: 'Ofisial', position: 'Manajer tim' }
+        ]
+      })
+    });
+    await request(`/api/admin/participant-registrations/${rosterRegistration.registration_id}/edit`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        team_name: 'tim foto edit',
+        event_category: 'Open',
+        players: [{ name: 'pemain hasil edit', number: 11, position: 'anchor' }],
+        staff: [
+          { name: 'pelatih hasil edit', role: 'Pelatih', position: 'pelatih kepala' },
+          { name: 'ofisial hasil edit', role: 'Ofisial', position: 'manajer tim' }
+        ]
+      })
+    });
+    await request(`/api/admin/participant-registrations/${rosterRegistration.registration_id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: 'approved' })
+    });
+    const rosterPublicData = await request(`/api/public/events/${rosterEvent.id}`);
+    const approvedTeam = rosterPublicData.participants[0];
+    assert.equal(approvedTeam.name, 'Tim Foto Edit');
+    assert.equal(approvedTeam.event_category, 'Open');
+    assert.equal(approvedTeam.players[0].name, 'Pemain Hasil Edit');
+    assert.equal(approvedTeam.players[0].number, 11);
+    assert.equal(approvedTeam.players[0].position, 'Anchor');
+    assert.ok(approvedTeam.players[0].photo);
+    assert.equal(approvedTeam.staff[1].name, 'Ofisial Hasil Edit');
+    assert.equal(approvedTeam.staff[1].position, 'Manajer Tim');
+    assert.equal((await fetch(`${baseUrl}/team-logos/${approvedTeam.players[0].photo}`)).status, 200);
+
+    const invalidScorerMatch = await fetch(`${baseUrl}/api/admin/matches`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        Origin: baseUrl,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'U-15',
+        match_date: '2026-10-30',
+        home_team: 'Tim Foto Edit',
+        away_team: 'Tim Lawan',
+        home_score: 2,
+        away_score: 0,
+        status: 'Selesai',
+        phase: 'other',
+        scorers: {
+          home: [{ player_id: approvedTeam.players[0].id, goals: 1 }],
+          away: []
+        }
+      })
+    });
+    assert.equal(invalidScorerMatch.status, 400);
+    const invalidCardMatch = await fetch(`${baseUrl}/api/admin/matches`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        Origin: baseUrl,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'Open',
+        match_date: '2026-10-30',
+        home_team: 'Tim Foto Edit',
+        away_team: 'Tim Lawan',
+        home_score: 1,
+        away_score: 0,
+        status: 'Selesai',
+        phase: 'other',
+        cards: {
+          home: [{ player_id: approvedTeam.players[0].id, type: 'blue' }],
+          away: []
+        }
+      })
+    });
+    assert.equal(invalidCardMatch.status, 400);
+    const scorerMatch = await request('/api/admin/matches', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'Open',
+        match_date: '2026-10-30',
+        home_team: 'Tim Foto Edit',
+        away_team: 'Tim Lawan',
+        home_score: 2,
+        away_score: 0,
+        status: 'Selesai',
+        phase: 'other',
+        scorers: {
+          home: [
+            { player_id: approvedTeam.players[0].id, goals: 1, minute: 5, half: 'first' },
+            { player_id: approvedTeam.players[0].id, goals: 1, minute: 23, half: 'second' }
+          ],
+          away: []
+        },
+        cards: {
+          home: [{ player_id: approvedTeam.players[0].id, type: 'yellow', minute: 18, half: 'second' }],
+          away: []
+        },
+        man_of_match_player_id: approvedTeam.players[0].id
+      })
+    });
+    await request(`/api/admin/matches/${scorerMatch.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'Open',
+        match_date: '2026-10-30',
+        home_team: 'Tim Foto Edit',
+        away_team: 'Tim Lawan',
+        home_score: 2,
+        away_score: 0,
+        status: 'Selesai',
+        phase: 'other',
+        scorers: {
+          home: [
+            { player_id: approvedTeam.players[0].id, goals: 1, minute: 5, half: 'first' },
+            { player_id: approvedTeam.players[0].id, goals: 1, minute: 23, half: 'second' }
+          ],
+          away: []
+        },
+        cards: {
+          home: [{ player_id: approvedTeam.players[0].id, type: 'yellow', minute: 18, half: 'second' }],
+          away: []
+        },
+        man_of_match_player_id: approvedTeam.players[0].id
+      })
+    });
+    const matchWithCard = (await request('/api/public/events/' + rosterEvent.id))
+      .matches.find(match => match.id === scorerMatch.id);
+    assert.equal(matchWithCard.cards.home[0].type, 'yellow');
+    assert.equal(matchWithCard.cards.home[0].minute, 18);
+    assert.equal(matchWithCard.cards.home[0].half, 'second');
+    assert.equal(matchWithCard.scorers.home.length, 2);
+    assert.deepEqual(matchWithCard.scorers.home.map(scorer => [scorer.minute, scorer.half, scorer.goals]), [
+      [5, 'first', 1],
+      [23, 'second', 1]
+    ]);
+    assert.equal(matchWithCard.man_of_match.name, 'Pemain Hasil Edit');
+    assert.equal(matchWithCard.man_of_match.photo, approvedTeam.players[0].photo);
+    const categoryChangeWithFixtures = await fetch(
+      `${baseUrl}/api/admin/participant-registrations/${rosterRegistration.registration_id}/edit`,
+      {
+        method: 'PUT',
+        headers: {
+          Cookie: cookie,
+          Origin: baseUrl,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          team_name: 'Tim Foto Edit',
+          event_category: 'U-15',
+          players: [{ name: 'Pemain Hasil Edit', number: 11, position: 'Anchor' }],
+          staff: [
+            { name: 'Pelatih Hasil Edit', role: 'Pelatih', position: 'Pelatih Kepala' },
+            { name: 'Ofisial Hasil Edit', role: 'Ofisial', position: 'Manajer Tim' }
+          ]
+        })
+      }
+    );
+    assert.equal(categoryChangeWithFixtures.status, 409);
+    await request(`/api/admin/participant-registrations/${rosterRegistration.registration_id}/edit`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        team_name: 'tim foto diperbarui',
+        event_category: 'Open',
+        players: [{ name: 'pemain setelah edit', number: 9999, position: 'anchor' }],
+        staff: [
+          { name: 'pelatih setelah edit', role: 'Pelatih', position: 'pelatih kepala' },
+          { name: 'ofisial setelah edit', role: 'Ofisial', position: 'manajer tim' }
+        ]
+      })
+    });
+    const rosterLeaderboard = await request(`/api/public/events/${rosterEvent.id}`);
+    const editedTeam = rosterLeaderboard.participants[0];
+    const preservedMatch = rosterLeaderboard.matches.find(match => match.id === scorerMatch.id);
+    assert.equal(editedTeam.name, 'Tim Foto Diperbarui');
+    assert.equal(editedTeam.players[0].name, 'Pemain Setelah Edit');
+    assert.equal(editedTeam.players[0].number, 9999);
+    assert.equal(preservedMatch.home_team, 'Tim Foto Diperbarui');
+    assert.equal(preservedMatch.home_score, 2);
+    assert.equal(preservedMatch.status, 'Selesai');
+    assert.equal(preservedMatch.scorers.home[0].name, 'Pemain Setelah Edit');
+    assert.equal(preservedMatch.cards.home[0].name, 'Pemain Setelah Edit');
+    assert.equal(preservedMatch.man_of_match.name, 'Pemain Setelah Edit');
+    const nextScorerMatch = await request('/api/admin/matches', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'Open',
+        match_date: '2026-10-31',
+        home_team: 'Tim Foto Diperbarui',
+        away_team: 'Tim Lawan 2',
+        home_score: 1,
+        away_score: 0,
+        status: 'Selesai',
+        phase: 'other',
+        scorers: {
+          home: [{ player_id: editedTeam.players[0].id, goals: 1 }],
+          away: []
+        }
+      })
+    });
+    const updatedLeaderboard = await request(`/api/public/events/${rosterEvent.id}`);
+    assert.deepEqual(updatedLeaderboard.leaderboard.Open.map(row => [row.name, row.goals]), [['Pemain Setelah Edit', 3]]);
+    assert.equal(updatedLeaderboard.leaderboard.Open[0].photo, editedTeam.players[0].photo);
+    assert.equal(updatedLeaderboard.matches.find(match => match.id === nextScorerMatch.id).scorers.home[0].name, 'Pemain Setelah Edit');
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       const exited = once(child, 'exit');
