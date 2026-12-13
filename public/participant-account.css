@@ -1,0 +1,41 @@
+.participant-account-page{min-height:100vh;background:radial-gradient(ellipse at 82% 0,rgba(232,195,107,.1),transparent 36%),#080808}
+.participant-header{width:min(1180px,calc(100% - 40px));height:76px}
+.participant-header nav{gap:20px}
+.participant-header nav a{color:#d8d4c9;font-size:10px;font-weight:800;letter-spacing:.7px}
+.participant-header nav a[aria-current=page]{color:var(--gold2)}
+.participant-account-shell{width:min(880px,calc(100% - 32px));margin:0 auto;padding:52px 0 90px}
+.participant-account-intro{max-width:620px;margin:0 0 28px}
+.participant-account-kicker{margin:0 0 8px;color:#c5a65f;font-size:9px;font-weight:900;letter-spacing:1.6px}
+.participant-account-intro h1{margin:0;color:#fff;font:900 clamp(48px,8vw,76px)/.86 var(--display);letter-spacing:-1px}
+.participant-account-intro h1 span{color:var(--gold2)}
+.participant-account-intro>p:last-child{max-width:500px;margin:17px 0 0;color:#aaa496;font-size:12px;line-height:1.8}
+.participant-panel{margin:14px 0;padding:22px;border:1px solid #39352a;border-radius:13px;background:linear-gradient(145deg,rgba(26,24,18,.96),rgba(15,15,13,.98));box-shadow:0 16px 38px rgba(0,0,0,.2)}
+.participant-panel h2{margin:0 0 8px;color:#fff;font:800 25px/1.1 var(--display)}
+.participant-hint{margin:0 0 15px;color:#a8a293;font-size:11px;line-height:1.7}
+.participant-panel form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.participant-panel label{display:grid;gap:6px;color:#c6c1b6;font-size:9px;font-weight:900;letter-spacing:.7px}
+.participant-panel label input{width:100%;min-height:44px;padding:10px 12px;border:1px solid #39352a;border-radius:7px;background:#0d0d0c;color:#fff;font-size:13px;letter-spacing:normal}
+.participant-panel label input:focus{outline:2px solid rgba(232,195,107,.55);outline-offset:1px}
+.participant-panel form button,.participant-panel form>.participant-message{grid-column:1/-1}
+.participant-primary,.participant-secondary{display:inline-flex;min-height:42px;align-items:center;justify-content:center;padding:0 16px;border:1px solid #f3d37e;border-radius:7px;background:linear-gradient(135deg,#f8df89,#dfb552);color:#14110a;font-size:9px;font-weight:900;letter-spacing:.7px;cursor:pointer}
+.participant-primary:disabled,.participant-secondary:disabled{opacity:.55;cursor:wait}
+.participant-secondary{border-color:#5c5036;background:transparent;color:#e4d6b3}
+.participant-state,.participant-message{min-height:18px;margin:10px 0;color:#d9c58f;font-size:10px}
+.participant-message.error{color:#ffaaa0}
+.participant-profile{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.participant-profile h2{margin:0;font-size:32px}
+.participant-profile .participant-hint{margin:4px 0}
+.participant-status-line{display:flex;align-items:center;gap:8px;margin:9px 0 0;color:#938c7d;font-size:9px;font-weight:800;letter-spacing:.8px}
+.participant-status-line b{padding:4px 8px;border:1px solid #62552f;border-radius:20px;background:rgba(232,195,107,.1);color:#f1dfad;font-size:9px;letter-spacing:.5px}
+.participant-status-line b.inactive{border-color:#713b37;background:rgba(255,130,120,.1);color:#ffaaa0}
+.participant-status-line b.unknown{border-color:#514d42;background:rgba(180,172,151,.08);color:#b4ac97}
+.participant-username{margin:12px 0 0;color:#938c7d;font-size:9px;font-weight:800;letter-spacing:.8px}
+.participant-username b{margin-left:7px;color:#f1dfad;font-size:11px;letter-spacing:normal}
+.participant-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.participant-panel-heading h2{margin:0}
+.participant-panel-heading .participant-account-kicker{margin-bottom:3px}
+.participant-panel-heading .participant-primary{flex:0 0 auto}
+#participantCardLink[hidden]{display:none}
+.participant-card-panel iframe{display:block;width:100%;height:940px;border:1px solid #263a5c;border-radius:10px;background:#0b0d12}
+.participant-card-panel iframe[hidden]{display:none}
+@media(max-width:620px){.participant-header{height:auto;min-height:70px;gap:9px;flex-wrap:wrap;padding:9px 0}.participant-header nav{width:100%;justify-content:space-between;gap:8px;padding:0 0 8px}.participant-header nav a{font-size:8px}.participant-account-shell{padding-top:35px}.participant-panel{padding:16px}.participant-panel form{grid-template-columns:1fr}.participant-panel form button,.participant-panel form>.participant-message{grid-column:auto}.participant-profile{align-items:flex-start}.participant-profile h2{font-size:25px}.participant-panel-heading{align-items:flex-start;flex-direction:column}.participant-card-panel iframe{height:900px}}

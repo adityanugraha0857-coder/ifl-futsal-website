@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080808">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Voting Pemain — IFL Event</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/voting.css?v=6">
+  <script src="/voting.js?v=5" defer></script>
+</head>
+<body class="voting-body">
+  <div class="topline"></div>
+  <header class="site-header voting-header">
+    <a class="brand" href="/" aria-label="IFL Event beranda">
+      <img src="/assets/ifl-event-logo.jpeg" alt="Logo IFL Event">
+      <span><b>IFL <i>EVENT</i></b><small>FUTSAL • COMMUNITY • COMPETITION</small></span>
+    </a>
+    <button class="menu-toggle voting-menu-toggle" id="votingMenuToggle" type="button" aria-label="Buka menu" aria-expanded="false">☰</button>
+    <nav class="voting-nav" aria-label="Navigasi voting">
+      <a href="/">BERANDA</a>
+      <a href="#authView">VOTING</a>
+      <a href="/leaderboard">LEADERBOARD</a>
+      <a href="/akun-peserta">ID CARD</a>
+    </nav>
+  </header>
+  <main class="voting-shell">
+    <section class="voting-hero">
+      <div class="voting-hero-copy">
+        <p class="eyebrow"><span class="live-dot"></span> IFL EVENT · FAN FAVORITE</p>
+        <h1>IFL FAN FAVORITE<br><span>PLAYER VOTING.</span></h1>
+        <p>Pilih pemain favoritmu, kirim dukungan, dan ikut merayakan talenta futsal komunitas.</p>
+        <a class="voting-hero-cta" href="#authView">MULAI VOTING <span>↗</span></a>
+      </div>
+      <div class="voting-hero-art" aria-hidden="true">
+        <span class="voting-hero-orbit"></span>
+        <span class="voting-hero-emblem"><b>IFL</b><small>FAN<br>VOTE</small></span>
+        <span class="voting-hero-art-label">ONE LEAGUE<br>ONE FAMILY</span>
+        <span class="voting-hero-stamp"><b>1 POIN</b><i>=</i><b>1 VOTE</b></span>
+      </div>
+    </section>
+
+    <section id="authView" class="voting-auth" hidden>
+      <div class="voting-auth-story">
+        <p class="eyebrow">YOUR SUPPORT. THEIR MOMENT.</p>
+        <h2>SUARAKAN<br><span>DUKUNGANMU.</span></h2>
+        <p>Buat akun untuk membeli poin, memilih pemain dari roster resmi, dan melihat peringkat vote per kategori event.</p>
+        <div class="voting-auth-emblem" aria-hidden="true"><span>IFL</span><b>FAN<br>FAVORITE</b><small>PLAYER VOTING</small></div>
+        <div class="voting-steps"><span>01 · DAFTAR</span><span>02 · ISI POIN</span><span>03 · VOTE</span></div>
+      </div>
+      <div class="voting-auth-card">
+        <div class="voting-auth-tabs" role="tablist" aria-label="Akses akun voting">
+          <button class="voting-auth-tab active" id="loginTab" type="button" aria-selected="true">MASUK</button>
+          <button class="voting-auth-tab" id="registerTab" type="button" aria-selected="false">BUAT AKUN</button>
+        </div>
+        <form id="loginForm">
+          <div class="voting-card-heading"><p class="eyebrow">WELCOME BACK</p><h2>MASUK KE <span>VOTING.</span></h2></div>
+          <label class="voting-field">EMAIL<input id="loginEmail" type="email" maxlength="254" autocomplete="email" required></label>
+          <label class="voting-field">PASSWORD<input id="loginPassword" type="password" maxlength="200" autocomplete="current-password" required></label>
+          <button class="voting-button" type="submit">MASUK &amp; LANJUTKAN <span>↗</span></button>
+          <button class="voting-text-button" id="forgotPasswordLink" type="button">Lupa password?</button>
+          <p class="form-message" id="loginMessage" role="status"></p>
+        </form>
+        <form id="forgotPasswordForm" hidden>
+          <div class="voting-card-heading"><p class="eyebrow">PEMULIHAN AKUN</p><h2>LUPA <span>PASSWORD?</span></h2></div>
+          <p class="voting-form-description">Masukkan email akun voting. Kami akan mengirim tautan untuk membuat password baru.</p>
+          <label class="voting-field">EMAIL<input id="forgotEmail" type="email" maxlength="254" autocomplete="email" required></label>
+          <button class="voting-button" type="submit">KIRIM LINK RESET <span>↗</span></button>
+          <p class="form-message" id="forgotMessage" role="status"></p>
+          <button class="voting-text-button" id="backToLogin" type="button">← Kembali ke login</button>
+        </form>
+        <form id="resetPasswordForm" hidden>
+          <div class="voting-card-heading"><p class="eyebrow">TAUTAN RESET PASSWORD</p><h2>BUAT PASSWORD <span>BARU.</span></h2></div>
+          <p class="voting-form-description">Buat password baru minimal 12 karakter.</p>
+          <label class="voting-field">PASSWORD BARU<input id="resetPassword" type="password" minlength="12" maxlength="200" autocomplete="new-password" required></label>
+          <label class="voting-field">ULANGI PASSWORD BARU<input id="confirmResetPassword" type="password" minlength="12" maxlength="200" autocomplete="new-password" required></label>
+          <button class="voting-button" type="submit">SIMPAN PASSWORD <span>↗</span></button>
+          <p class="form-message" id="resetMessage" role="status"></p>
+        </form>
+        <form id="registerForm" hidden>
+          <div class="voting-card-heading"><p class="eyebrow">JOIN THE SUPPORTERS</p><h2>BUAT <span>AKUN.</span></h2></div>
+          <label class="voting-field">NAMA LENGKAP<input id="registerName" maxlength="100" autocomplete="name" required></label>
+          <label class="voting-field">EMAIL<input id="registerEmail" type="email" maxlength="254" autocomplete="email" required></label>
+          <label class="voting-field">NOMOR WHATSAPP<input id="registerWhatsapp" type="tel" maxlength="30" autocomplete="tel" placeholder="08xx atau +62..." required></label>
+          <label class="voting-field">PASSWORD <small>Minimal 12 karakter</small><input id="registerPassword" type="password" minlength="12" maxlength="200" autocomplete="new-password" required></label>
+          <button class="voting-button" type="submit">DAFTAR AKUN <span>↗</span></button>
+          <p class="form-message" id="registerMessage" role="status"></p>
+        </form>
+      </div>
+    </section>
+
+    <section id="votingApp" class="voting-dashboard" hidden>
+      <aside class="voting-sidebar">
+        <a href="/" class="voting-sidebar-brand" aria-label="IFL Event beranda">
+          <img src="/assets/ifl-event-logo.jpeg" alt="">
+          <span><b>IFL <i>EVENT</i></b><small>FAN VOTE</small></span>
+        </a>
+        <nav class="voting-sidebar-nav" aria-label="Navigasi dashboard voting">
+          <a href="/" class="voting-side-link"><span aria-hidden="true">⌂</span> BERANDA</a>
+          <a href="#playerSection" class="voting-side-link active" aria-current="page"><span aria-hidden="true">★</span> VOTING</a>
+          <a href="/leaderboard" class="voting-side-link"><span aria-hidden="true">▥</span> LEADERBOARD</a>
+          <a href="#voucherSection" class="voting-side-link"><span aria-hidden="true">＋</span> ISI POIN</a>
+          <a href="#activitySection" class="voting-side-link"><span aria-hidden="true">◷</span> AKTIVITAS</a>
+          <a href="/#kontak" class="voting-side-link"><span aria-hidden="true">ⓘ</span> ABOUT IFL</a>
+        </nav>
+        <div class="voting-sidebar-profile">
+          <span class="voting-sidebar-avatar" aria-hidden="true">IFL</span>
+          <p>SUPPORTER ACCOUNT</p>
+          <strong id="voterName"></strong>
+          <span class="voting-account-status"><i></i> AKUN AKTIF</span>
+          <button id="logoutButton" type="button">KELUAR <span>↗</span></button>
+        </div>
+        <small class="voting-sidebar-foot">ONE LEAGUE · ONE FAMILY</small>
+      </aside>
+      <div class="voting-dashboard-main">
+        <header class="voting-dashboard-topbar">
+          <div><p class="eyebrow">IFL EVENT · PLAYER SPOTLIGHT</p><h2>Voting <span>Dashboard</span></h2></div>
+          <div class="voting-wallet">
+            <div><span>SALDO POIN</span><strong id="walletBalance">0</strong></div>
+            <a href="#voucherSection" class="voting-wallet-topup">+ TOP UP</a>
+          </div>
+        </header>
+        <section class="voting-dashboard-banner">
+          <div>
+            <p class="eyebrow"><span class="live-dot"></span> YOUR SUPPORT. THEIR MOMENT.</p>
+            <h1>DUKUNG PEMAIN<br><span>FAVORITMU.</span></h1>
+            <p>Setiap poin adalah dukungan nyata untuk pemain futsal komunitas.</p>
+            <a href="#playerSection">PILIH PEMAIN <span>↗</span></a>
+          </div>
+          <div class="voting-dashboard-mark" aria-hidden="true"><span>IFL</span><b>FAN<br>VOTE</b><i>01</i></div>
+        </section>
+
+        <section class="voting-section voting-section-players" id="playerSection">
+          <div class="voting-section-title"><div><p class="eyebrow">CHOOSE YOUR PLAYER</p><h2>PILIH <span>PEMAIN.</span></h2></div><p>1 poin = 1 vote<br>Dukung roster resmi event.</p></div>
+          <div class="voting-filters">
+            <label>EVENT<select id="eventSelect"><option value="">Pilih event</option></select></label>
+            <label>KATEGORI<select id="categorySelect" disabled><option value="">Pilih event dahulu</option></select></label>
+            <label class="voting-search">CARI PEMAIN<input id="playerSearch" type="search" placeholder="Nama atau tim..." autocomplete="off"></label>
+          </div>
+          <div id="categoryStatus" class="voting-category-status" role="status"></div>
+          <div class="voting-content-grid">
+            <div class="voting-roster-panel">
+              <div class="voting-subheading"><span>ROSTER PEMAIN</span><small id="playerCount"></small></div>
+              <div id="playerGrid" class="voting-player-grid"><div class="voting-empty">Pilih event dan kategori untuk melihat pemain.</div></div>
+            </div>
+            <aside class="voting-leaderboard-card">
+              <div class="voting-leaderboard-heading"><span aria-hidden="true">♛</span><div><small>TOP VOTES</small><h3>LEADERBOARD</h3></div><a href="/leaderboard" aria-label="Lihat leaderboard lengkap">↗</a></div>
+              <div id="votingCategoryLeaderboard"><p class="voting-leaderboard-empty">Pilih kategori untuk melihat peringkat vote.</p></div>
+            </aside>
+          </div>
+          <p id="voteMessage" class="form-message" role="status"></p>
+        </section>
+
+        <section class="voting-section" id="voucherSection">
+          <div class="voting-section-title"><div><p class="eyebrow">SUPPORTER WALLET</p><h2>ISI <span>POIN.</span></h2></div><p>Poin aktif setelah pembayaran<br>QRIS terkonfirmasi.</p></div>
+          <div id="voucherNotice" class="voting-notice" role="status"></div>
+          <div id="voucherGrid" class="voucher-grid"></div>
+        </section>
+
+        <section class="voting-section" id="activitySection">
+          <div class="voting-section-title"><div><p class="eyebrow">YOUR ACTIVITY</p><h2>RIWAYAT <span>AKUN.</span></h2></div><button id="refreshAccount" class="voting-outline-button" type="button">MUAT ULANG ↻</button></div>
+          <div class="voting-history-columns">
+            <div><div class="voting-subheading"><span>TRANSAKSI VOUCHER</span></div><div class="voting-table-wrap"><table class="voting-table"><thead><tr><th>TANGGAL</th><th>PAKET</th><th>STATUS</th><th>BUKTI</th></tr></thead><tbody id="paymentHistory"></tbody></table></div></div>
+            <div><div class="voting-subheading"><span>AKTIVITAS POIN</span></div><div id="pointHistory" class="point-history"></div></div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="paymentDialog" class="voting-dialog">
+    <form method="dialog"><button class="voting-dialog-close" aria-label="Tutup">×</button></form>
+    <p class="eyebrow">VOUCHER PEMAIN FAVORIT</p>
+    <h2>SELESAIKAN <span>PEMBAYARAN.</span></h2>
+    <div id="paymentInstructions" class="payment-instructions"></div>
+    <form id="proofForm">
+      <label class="voting-field">UNGGAH BUKTI TRANSFER<input id="proofFile" type="file" accept="image/png,image/jpeg,image/webp" required><small>PNG, JPG, atau WEBP · Maksimal 2 MB</small></label>
+      <button class="voting-button" type="submit">KIRIM BUKTI KE ADMIN <span>↗</span></button>
+      <p class="form-message" id="proofMessage" role="status"></p>
+    </form>
+  </dialog>
+  <footer class="site-footer"><a class="footer-brand" href="/">IFL<span>EVENT</span></a><p>SUPPORT LOCAL FUTSAL. CELEBRATE EVERY PLAYER.</p><span>© <span id="year"></span> IFL Event</span></footer>
+</body>
+</html>

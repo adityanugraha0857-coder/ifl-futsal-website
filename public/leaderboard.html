@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10100e">
+  <meta name="description" content="Lihat peringkat vote pemain IFL Event berdasarkan event dan kategori.">
+  <title>Leaderboard Vote — IFL Event</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/leaderboard.css?v=3">
+  <script src="/leaderboard.js?v=3" defer></script>
+</head>
+<body class="leaderboard-page">
+  <div class="topline"></div>
+  <header class="site-header leaderboard-header">
+    <a class="brand" href="/" aria-label="IFL Event beranda">
+      <img src="/assets/ifl-event-logo.jpeg" alt="Logo IFL Event">
+      <span><b>IFL <i>EVENT</i></b><small>FUTSAL • COMMUNITY • COMPETITION</small></span>
+    </a>
+    <nav class="leaderboard-nav" aria-label="Navigasi utama">
+      <a href="/">BERANDA</a>
+      <a href="/voting#authView">VOTING</a>
+      <a href="/leaderboard" aria-current="page">LEADERBOARD</a>
+      <a href="/akun-peserta">ID CARD</a>
+    </nav>
+  </header>
+
+  <main class="leaderboard-shell">
+    <section class="leaderboard-hero">
+      <div class="leaderboard-hero-copy">
+        <p class="leaderboard-kicker"><span aria-hidden="true">✦</span> IFL EVENT · FAN FAVORITE</p>
+        <h1>LEADERBOARD<br><span>IFL FAN FAVORITE.</span></h1>
+        <p class="leaderboard-intro">Suaramu menentukan pemain favorit IFL. Pantau persaingan dari setiap event dan kategori.</p>
+        <a class="leaderboard-hero-cta" href="#boardContent">TOP PEMAIN <span aria-hidden="true">↘</span></a>
+      </div>
+      <div id="leaderboardPodium" class="leaderboard-podium" aria-label="Tiga pemain teratas"></div>
+      <div class="leaderboard-hero-foot">
+        <span>01 — VOTE FAVORITMU</span>
+        <span>02 — NAIK KE PUNCAK</span>
+        <span>03 — RAYAKAN TALENTA FUTSAL</span>
+        <div class="leaderboard-total-card"><span aria-hidden="true">♟</span><small>TOTAL SUARA</small><strong id="totalVotesHero">0</strong><i aria-hidden="true">↗</i></div>
+      </div>
+    </section>
+
+    <section class="leaderboard-panel" aria-label="Peringkat vote pemain">
+      <div class="leaderboard-heading">
+        <div>
+          <p class="leaderboard-kicker">THE CROWD HAS SPOKEN</p>
+          <h2>PLAYER <span>RANKING</span></h2>
+        </div>
+        <div class="leaderboard-updated">
+          <span class="updated-dot" aria-hidden="true"></span>
+          <span id="lastUpdated">MENUNGGU PEMBARUAN</span>
+        </div>
+      </div>
+
+      <div class="leaderboard-select-row">
+        <label class="leaderboard-select-label" for="eventSelect">
+          <span>PILIH EVENT</span>
+          <select id="eventSelect"><option value="">Memuat event...</option></select>
+        </label>
+      </div>
+      <div id="categoryTabs" class="leaderboard-category-tabs" role="tablist" aria-label="Kategori event"></div>
+
+      <div class="leaderboard-toolbar">
+        <label class="leaderboard-search">
+          <span class="sr-only">Cari pemain atau tim</span>
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="playerSearch" type="search" placeholder="Cari nama pemain atau tim..." autocomplete="off">
+        </label>
+        <button id="refreshButton" class="leaderboard-refresh" type="button" aria-label="Perbarui leaderboard">
+          <span aria-hidden="true">↻</span> REFRESH
+        </button>
+      </div>
+
+      <div id="boardStatus" class="leaderboard-status" role="status" aria-live="polite">
+        <span class="status-light" aria-hidden="true"></span>
+        <span id="statusText">Memuat daftar event...</span>
+        <span id="boardSummary" class="board-summary"></span>
+      </div>
+
+      <div id="boardContent" class="leaderboard-content">
+        <div class="leaderboard-empty">Memuat peringkat...</div>
+      </div>
+      <nav id="leaderboardPagination" class="leaderboard-pagination" aria-label="Halaman leaderboard" hidden></nav>
+
+      <div class="leaderboard-panel-foot">
+        <span>IFL EVENT · PLAYER SPOTLIGHT</span>
+        <span>PEMBARUAN OTOMATIS SETIAP 30 DETIK</span>
+      </div>
+    </section>
+
+    <footer class="leaderboard-footer">
+      <span>BERIKAN DUKUNGAN UNTUK PEMAIN PILIHANMU</span>
+      <a href="/voting#authView">VOTE SEKARANG <span aria-hidden="true">↗</span></a>
+    </footer>
+  </main>
+</body>
+</html>

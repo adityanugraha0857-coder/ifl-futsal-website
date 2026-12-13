@@ -1,0 +1,18 @@
+.site-header nav#mainNav{gap:5px;padding:7px;border:1px solid rgba(255,255,255,.09);border-radius:999px;background:linear-gradient(115deg,rgba(255,255,255,.055),rgba(255,255,255,.018));box-shadow:inset 0 1px rgba(255,255,255,.04),0 8px 26px rgba(0,0,0,.18);backdrop-filter:blur(14px)}
+.site-header nav#mainNav>a{padding:10px 15px;border-radius:999px;color:#c6c1b6;font-size:10px;font-weight:700;letter-spacing:.7px;transition:background .2s,color .2s}
+.site-header nav#mainNav>a:hover{background:rgba(232,195,107,.09);color:var(--gold2)}
+.nav-login-link{display:inline-flex;align-items:center;justify-content:center;gap:11px;min-height:40px;margin-left:4px;padding:0 17px;border:1px solid #f3d37e;border-radius:999px;background:linear-gradient(135deg,#f8df89,#dfb552);color:#14110a;font-size:10px;font-weight:900;letter-spacing:1px;text-transform:uppercase;box-shadow:0 4px 16px rgba(232,195,107,.24),inset 0 1px rgba(255,255,255,.55);transition:background .2s,box-shadow .2s,transform .2s}
+.nav-login-link:hover{background:linear-gradient(135deg,#ffebaa,#ecc970);color:#14110a;box-shadow:0 6px 22px rgba(232,195,107,.36),inset 0 1px rgba(255,255,255,.7);transform:translateY(-1px)}
+.nav-login-link>span{display:grid;width:19px;height:19px;place-items:center;border-radius:50%;background:rgba(20,17,10,.11);font-size:13px;line-height:1}
+.nav-login-link:focus-visible{outline:2px solid var(--gold2);outline-offset:3px}
+.site-header nav#mainNav>[hidden]{display:none!important}
+.nav-logout-link{display:inline-flex;align-items:center;justify-content:center;min-height:40px;margin-left:4px;padding:0 15px;border:1px solid rgba(232,195,107,.42);border-radius:999px;background:rgba(10,10,8,.35);color:#e4d6b3;font-size:9px;font-weight:800;letter-spacing:.8px;cursor:pointer;transition:background .2s,border-color .2s,color .2s}
+.nav-logout-link:hover{border-color:var(--gold);background:rgba(232,195,107,.1);color:var(--gold2)}
+.nav-logout-link:focus-visible{outline:2px solid var(--gold2);outline-offset:3px}
+@media(max-width:650px){
+  .site-header nav#mainNav.open{gap:2px;padding:12px;border:1px solid rgba(232,195,107,.19);border-radius:0 0 16px 16px;background:rgba(14,14,12,.98);box-shadow:0 20px 34px rgba(0,0,0,.45);backdrop-filter:blur(16px)}
+  .site-header nav#mainNav>a{padding:11px 10px;border:0;border-radius:8px}
+  .site-header nav#mainNav>a:hover{background:rgba(232,195,107,.08)}
+  .site-header nav#mainNav>a.nav-login-link{align-self:flex-start;min-height:42px;margin:10px 0 0;padding:0 17px;border:1px solid #f3d37e;border-radius:999px;background:linear-gradient(135deg,#f8df89,#dfb552);color:#14110a}
+  .site-header nav#mainNav>button.nav-logout-link{align-self:flex-start;min-height:42px;margin:6px 0 0;padding:0 17px}
+}

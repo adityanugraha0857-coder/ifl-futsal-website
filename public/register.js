@@ -32,6 +32,7 @@
       <div class="registration-roster-fields">
         <div class="form-field"><label>NAMA PEMAIN *</label><input data-name required maxlength="100" placeholder="Nama lengkap"></div>
         <div class="form-field"><label>NOMOR PUNGGUNG *</label><input data-number required type="number" min="0" max="9999"></div>
+        <div class="form-field"><label>TEMPAT, TANGGAL LAHIR *</label><input data-birth-info required maxlength="160" placeholder="Isi tempat dan tanggal lahir"><small class="password-hint">Contoh: Pontianak, 20 April 2009</small></div>
         <div class="form-field"><label>POSISI *</label><input data-position required maxlength="60" placeholder="Kiper, anchor, flank..."></div>
         <div class="form-field"><label>FOTO PEMAIN *</label><input data-photo required type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"></div>
       </div>
@@ -171,6 +172,7 @@
     const players = [...$('#registrationPlayers').querySelectorAll('[data-player-row]')].map(row => ({
       name: capitalizeWords(row.querySelector('[data-name]').value.trim()),
       number: row.querySelector('[data-number]').value,
+      birthInfo: row.querySelector('[data-birth-info]').value.trim(),
       position: capitalizeWords(row.querySelector('[data-position]').value.trim()),
       photoFile: row.querySelector('[data-photo]').files[0]
     }));
@@ -240,7 +242,7 @@
   $('#addRegistrationStaff').addEventListener('click', () => addStaff());
   $('#registrationForm').addEventListener('input', event => {
     const input = event.target;
-    if (!input.matches('#teamName, [data-name], [data-position]')) return;
+    if (!input.matches('#teamName, [data-name], [data-position], [data-birth-info]')) return;
     const start = input.selectionStart;
     const end = input.selectionEnd;
     input.value = capitalizeWords(input.value);
@@ -270,7 +272,9 @@
       return message('Minimal satu pelatih dan satu ofisial wajib diisi.', true);
     }
     for (const [index, player] of players.entries()) {
-      if (!player.name || !player.position) return message(`Nama dan posisi pemain ke-${index + 1} wajib diisi.`, true);
+      if (!player.name || !player.position || !player.birthInfo) {
+        return message(`Nama, tempat/tanggal lahir, dan posisi pemain ke-${index + 1} wajib diisi.`, true);
+      }
       const problem = fileProblem(player.photoFile, `Foto pemain ${index + 1}`);
       if (problem) return message(problem, true);
     }
@@ -302,6 +306,7 @@
       for (const [index, player] of players.entries()) {
         preparedPlayers.push({
           name: player.name, number: Number(player.number), position: player.position,
+          birth_info: player.birthInfo,
           photo: await uploadPhoto('player', index, player.photoFile)
         });
       }

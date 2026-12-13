@@ -23,10 +23,11 @@
       contact_phone_2: '',
       contact_email: '',
       venue: 'Pontianak, Kalimantan Barat',
-      about: 'IFL Event menghadirkan kompetisi futsal, kegiatan komunitas, expo, dan seminar. Bersama Fafage Academy Pontianak, kami mendukung perkembangan talenta futsal dan semangat sportivitas.'
-    }
+      about: 'IFL Event menghadirkan kompetisi futsal, kegiatan komunitas, expo, dan seminar. Bersama Proton Academy Pontianak, kami mendukung perkembangan talenta futsal dan semangat sportivitas.'
+    },
+    sponsors: []
   };
-  const state = { events: [], matches: [], settings: {} };
+  const state = { events: [], matches: [], settings: {}, sponsors: [] };
 
   function eventCard(e) {
     const start = formatDate(e.start_date);
@@ -43,6 +44,11 @@
     const eventGrid = $('#eventGrid');
     const upcoming = [...state.events].sort((a,b) => a.start_date.localeCompare(b.start_date));
     eventGrid.innerHTML = upcoming.length ? upcoming.map(eventCard).join('') : '<div class="empty-state">Data event dan jadwal real-time tersedia saat server aplikasi aktif.</div>';
+    const sponsors = Array.isArray(state.sponsors) ? state.sponsors : [];
+    $('#sponsorGrid').innerHTML = sponsors.length ? sponsors.map(sponsor => `<a class="sponsor-card" href="${escapeHtml(sponsor.link_url)}" target="_blank" rel="noopener noreferrer" aria-label="Kunjungi ${escapeHtml(sponsor.name)}">
+      <span class="sponsor-role">${escapeHtml(sponsor.role || sponsor.name)}</span>
+      <img src="/team-logos/${encodeURIComponent(sponsor.logo_name)}" alt="Logo ${escapeHtml(sponsor.name)}" loading="lazy">
+    </a>`).join('') : '<p class="sponsor-empty">Belum ada sponsor.</p>';
     const s = state.settings;
     $('#contactName').textContent = s.contact_name || 'Panitia IFL Event';
     $('#contactVenue').textContent = s.venue || 'Pontianak, Kalimantan Barat';
@@ -55,7 +61,7 @@
     $('#phoneLink2').hidden = !phoneUrl2;
     $('#contactEmail').textContent = s.contact_email || 'Belum diatur';
     $('#emailLink').href = s.contact_email ? `mailto:${encodeURIComponent(s.contact_email)}` : '#kontak';
-    $('#aboutText').textContent = s.about || 'IFL Event menghadirkan kompetisi futsal dan kegiatan komunitas bersama Fafage Academy Pontianak.';
+    $('#aboutText').textContent = s.about || 'IFL Event menghadirkan kompetisi futsal dan kegiatan komunitas bersama Proton Academy Pontianak.';
   }
   function load() {
     Object.assign(state, fallbackData);

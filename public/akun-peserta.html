@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080808">
+  <meta name="robots" content="noindex,nofollow">
+  <title>ID Card Peserta — IFL Event</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/nav.css">
+  <link rel="stylesheet" href="/participant-account.css">
+  <script src="/participant-account.js?v=3" defer></script>
+</head>
+<body class="participant-account-page">
+  <div class="topline"></div>
+  <header class="site-header participant-header">
+    <a class="brand" href="/" aria-label="IFL Event beranda">
+      <img src="/assets/ifl-event-logo.jpeg" alt="Logo IFL Event">
+      <span><b>IFL <i>EVENT</i></b><small>FUTSAL • COMMUNITY • COMPETITION</small></span>
+    </a>
+    <nav id="mainNav" aria-label="Navigasi utama">
+      <a href="/">BERANDA</a>
+      <a href="/akun-peserta" aria-current="page">ID CARD</a>
+      <a href="/login-tim">AKUN TIM</a>
+    </nav>
+  </header>
+  <main class="participant-account-shell">
+    <section class="participant-account-intro">
+      <p class="participant-account-kicker">IFL EVENT · MEMBER PORTAL</p>
+      <h1>ID CARD<br><span>PESERTA.</span></h1>
+      <p>Masuk dengan username dan password yang diberikan admin untuk membuka kartu digital dan mengelola akun.</p>
+    </section>
+    <p id="participantLoading" class="participant-state" role="status">Memeriksa akun...</p>
+    <section id="participantLoginView" class="participant-panel" hidden>
+      <h2>LOGIN PESERTA</h2>
+      <p class="participant-hint">Akun hanya tersedia untuk anggota roster yang telah disetujui atau dibuat oleh admin.</p>
+      <form id="participantLoginForm">
+        <label>USERNAME<input id="participantLoginUsername" autocomplete="username" required maxlength="80"></label>
+        <label>PASSWORD<input id="participantLoginPassword" type="password" autocomplete="current-password" required maxlength="200"></label>
+        <button class="participant-primary" type="submit">MASUK & BUKA ID CARD ↗</button>
+      </form>
+      <p id="participantLoginMessage" class="participant-message" role="status"></p>
+    </section>
+    <section id="participantDashboard" hidden>
+      <div class="participant-panel participant-profile">
+        <div>
+          <p class="participant-account-kicker">AKUN PESERTA</p>
+          <h2 id="participantName">—</h2>
+          <p id="participantMeta" class="participant-hint"></p>
+          <p class="participant-status-line">STATUS AKUN <b id="participantStatus">—</b></p>
+          <p class="participant-username">USERNAME <b id="participantUsername">—</b></p>
+        </div>
+        <button id="participantLogout" class="participant-secondary" type="button">KELUAR</button>
+      </div>
+      <div class="participant-panel participant-card-panel">
+        <div class="participant-panel-heading">
+          <div><p class="participant-account-kicker">DIGITAL MEMBERSHIP</p><h2>ID CARD SAYA</h2></div>
+          <a id="participantCardLink" class="participant-primary" href="#" target="_blank" rel="noopener" hidden>BUKA KARTU ↗</a>
+        </div>
+        <p id="participantCardMessage" class="participant-hint">Menyiapkan kartu...</p>
+        <iframe id="participantCardFrame" title="ID Card digital peserta" loading="lazy" hidden></iframe>
+      </div>
+      <div class="participant-panel">
+        <h2>UBAH AKUN</h2>
+        <p class="participant-hint">Username otomatis memakai nama peserta. Jika nama sama, sistem menambahkan angka agar unik. Password awal pemain memakai tanggal lahir (tahun-bulan-hari); pelatih/ofisial memakai 12345678.</p>
+        <form id="participantAccountForm">
+          <label>PASSWORD SAAT INI<input id="participantCurrentPassword" type="password" autocomplete="current-password" required maxlength="200"></label>
+          <label>USERNAME BARU<input id="participantNewUsername" autocomplete="username" minlength="3" maxlength="80" pattern="[A-Za-z0-9._-]+" title="Gunakan huruf, angka, titik, garis bawah, atau tanda hubung."></label>
+          <label>PASSWORD BARU <small>(opsional, minimal 8 karakter)</small><input id="participantNewPassword" type="password" autocomplete="new-password" minlength="8" maxlength="200"></label>
+          <button class="participant-primary" type="submit">SIMPAN PERUBAHAN</button>
+        </form>
+        <p id="participantAccountMessage" class="participant-message" role="status"></p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

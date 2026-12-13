@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>IFL Player Pass</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/player-pass.css?v=6">
+  <script src="/player-pass.js?v=7" defer></script>
+</head>
+<body class="pass-page">
+  <header class="pass-public-header">
+    <a href="/" class="pass-brand" aria-label="IFL Event">
+      <img src="/assets/ifl-event-logo.jpeg" alt="Logo IFL">
+      <span>IFL <b>PLAYER PASS</b><small>DIGITAL MEMBERSHIP</small></span>
+    </a>
+    <a class="pass-header-tag" href="/akun-peserta">KELOLA AKUN ↗</a>
+  </header>
+  <main class="pass-public-main">
+    <div id="passLoading" class="pass-loading">MEMUAT KARTU DIGITAL...</div>
+    <section id="passError" class="pass-error" role="alert" hidden>
+      <strong>TAUTAN KARTU TIDAK AKTIF</strong>
+      <p id="passErrorMessage">Periksa kembali tautan atau hubungi admin IFL.</p>
+    </section>
+    <div id="passContent" hidden>
+      <article id="passCard" class="digital-pass-card">
+        <div class="digital-pass-inner">
+          <div class="digital-pass-card-brand">
+            <img src="/assets/ifl-event-logo.jpeg" alt="IFL Event">
+            <span>IFL EVENT<small>OFFICIAL MEMBERSHIP</small></span>
+            <div class="digital-pass-heading"><strong>PLAYER PASS</strong><small>PLAY · COMPETE · BE A CHAMPION</small></div>
+          </div>
+          <div class="digital-pass-member">
+            <div class="digital-pass-photo" id="passPhotoWrap">
+              <img id="passPhoto" alt="Foto anggota" hidden>
+              <span id="passInitials">IFL</span>
+            </div>
+            <div class="digital-pass-identity">
+              <span class="digital-pass-kicker">OFFICIAL MEMBER</span>
+              <small id="passRole">MEMBER</small>
+              <h1 id="passName">—</h1>
+              <div class="digital-pass-team"><span>TEAM</span><strong id="passTeam">—</strong></div>
+              <div class="digital-pass-details">
+                <div><span>POSITION</span><strong id="passPosition">—</strong></div>
+                <div><span>JERSEY NO.</span><strong id="passNumber">—</strong></div>
+              </div>
+              <div class="digital-pass-categories">
+                <span>CATEGORIES</span>
+                <div id="passCategories"></div>
+              </div>
+              <div class="digital-pass-code"><span>MEMBER ID</span><strong id="passCode">—</strong></div>
+            </div>
+          </div>
+          <div class="digital-pass-bottom">
+            <div id="passAccess" class="digital-pass-access">
+              <span class="digital-pass-status-dot" aria-hidden="true"></span>
+              <span>MEMBERSHIP STATUS</span>
+              <strong id="passStatus">ACTIVE</strong>
+              <small>OFFICIAL IFL MEMBERSHIP</small>
+            </div>
+            <button id="enlargeQr" class="digital-pass-qr-button" type="button" aria-label="Tampilkan QR ukuran besar">
+              <img id="passQr" alt="QR Code anggota">
+              <span>MEMBER QR</span>
+            </button>
+          </div>
+        </div>
+      </article>
+      <div class="pass-card-actions">
+        <button id="showQr" class="pass-action-secondary" type="button">TAMPILKAN QR BESAR</button>
+      </div>
+      <p class="pass-security-note">Kartu ini bersifat pribadi. Jangan membagikan tautan kartu kepada orang lain.</p>
+    </div>
+  </main>
+  <dialog id="qrDialog" class="pass-qr-dialog">
+    <button id="closeQr" type="button" aria-label="Tutup">×</button>
+    <p>IFL PLAYER PASS</p><img id="largeQr" alt="QR Code anggota ukuran besar">
+    <strong id="largeQrCode"></strong><small>Kartu digital anggota IFL Event.</small>
+  </dialog>
+</body>
+</html>

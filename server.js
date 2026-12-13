@@ -7,10 +7,14 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
 const fs = require('fs');
-const { randomBytes, randomUUID } = require('crypto');
+const {
+  createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, timingSafeEqual
+} = require('crypto');
 const bcrypt = require('bcryptjs');
 const Database = require('better-sqlite3');
 const ExcelJS = require('exceljs');
+const QRCode = require('qrcode');
+const nodemailer = require('nodemailer');
 const {
   bracketSeedPositions,
   bracketSize,
@@ -22,10 +26,38 @@ const {
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
+const LINK_REGISTRATION_ENABLED = process.env.LINK_REGISTRATION_ENABLED === 'true';
+const MAX_TEAM_PLAYERS = 300;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const PASS_TOKEN_ENCRYPTION_KEY = createHash('sha256')
+  .update(process.env.SESSION_SECRET || 'development-only-secret-not-for-production-123456')
+  .digest();
 const TEAM_LOGOS_DIR = path.join(DATA_DIR, 'team-logos');
+const VOTING_ASSETS_DIR = path.join(DATA_DIR, 'voting-assets');
+const VOTING_PROOFS_DIR = path.join(DATA_DIR, 'voting-payment-proofs');
+const MIDTRANS_SERVER_KEY = String(process.env.MIDTRANS_SERVER_KEY || '').trim();
+const MIDTRANS_ENV = process.env.MIDTRANS_ENV || 'sandbox';
+if (!['sandbox', 'production'].includes(MIDTRANS_ENV)) {
+  throw new Error('MIDTRANS_ENV harus bernilai sandbox atau production.');
+}
+const MIDTRANS_API_BASE_URL = (() => {
+  const testUrl = process.env.MIDTRANS_API_BASE_URL;
+  if (!testUrl) {
+    return MIDTRANS_ENV === 'production'
+      ? 'https://api.midtrans.com'
+      : 'https://api.sandbox.midtrans.com';
+  }
+  const parsed = new URL(testUrl);
+  if (process.env.NODE_ENV !== 'test' || parsed.protocol !== 'http:' ||
+      parsed.hostname !== '127.0.0.1' || parsed.pathname !== '/' || parsed.search || parsed.hash) {
+    throw new Error('MIDTRANS_API_BASE_URL hanya dapat diarahkan ke localhost dalam mode test.');
+  }
+  return parsed.origin;
+})();
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(TEAM_LOGOS_DIR, { recursive: true });
+fs.mkdirSync(VOTING_ASSETS_DIR, { recursive: true });
+fs.mkdirSync(VOTING_PROOFS_DIR, { recursive: true });
 
 if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32 || (process.env.SESSION_SECRET.includes('ganti-dengan') || process.env.SESSION_SECRET.includes('ISI_DENGAN'))) {
   if (process.env.NODE_ENV === 'production') {
@@ -45,6 +77,59 @@ db.exec(`
     password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS team_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    email TEXT COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    team_name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    team_type TEXT NOT NULL DEFAULT 'Club',
+    logo_name TEXT,
+    auth_version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS team_password_resets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    team_account_id INTEGER NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(team_account_id) REFERENCES team_accounts(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS team_password_resets_team_idx
+    ON team_password_resets(team_account_id, expires_at);
+  CREATE TABLE IF NOT EXISTS team_account_players (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    team_account_id INTEGER NOT NULL,
+    player_name TEXT NOT NULL,
+    jersey_number INTEGER NOT NULL,
+    position TEXT NOT NULL DEFAULT '',
+    birth_place TEXT NOT NULL DEFAULT '',
+    birth_date TEXT NOT NULL DEFAULT '',
+    nik TEXT NOT NULL DEFAULT '',
+    photo_name TEXT,
+    verified INTEGER NOT NULL DEFAULT 0,
+    verified_at TEXT,
+    verified_by_admin_id INTEGER,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(team_account_id, jersey_number),
+    FOREIGN KEY(team_account_id) REFERENCES team_accounts(id) ON DELETE CASCADE
+  );
+  CREATE TABLE IF NOT EXISTS team_account_staff (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    team_account_id INTEGER NOT NULL,
+    staff_name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('Pelatih', 'Ofisial')),
+    position TEXT NOT NULL DEFAULT '',
+    photo_name TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(team_account_id) REFERENCES team_accounts(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS team_account_players_team_idx
+    ON team_account_players(team_account_id, jersey_number, id);
+  CREATE INDEX IF NOT EXISTS team_account_staff_team_idx
+    ON team_account_staff(team_account_id, role, id);
   CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
@@ -55,6 +140,8 @@ db.exec(`
     status TEXT NOT NULL DEFAULT 'Akan Datang',
     description TEXT NOT NULL DEFAULT '',
     categories TEXT NOT NULL DEFAULT '[]',
+    category_birth_year_minimums TEXT NOT NULL DEFAULT '{}',
+    max_players_per_team INTEGER NOT NULL DEFAULT 30,
     registration_token TEXT UNIQUE,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
@@ -65,6 +152,7 @@ db.exec(`
     logo_name TEXT NOT NULL,
     event_category TEXT NOT NULL DEFAULT '',
     sort_order INTEGER NOT NULL DEFAULT 0,
+    team_account_id INTEGER REFERENCES team_accounts(id) ON DELETE SET NULL,
     FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS event_teams_event_id_idx ON event_teams(event_id, sort_order, id);
@@ -91,6 +179,9 @@ db.exec(`
     player_name TEXT NOT NULL,
     jersey_number INTEGER NOT NULL,
     position TEXT NOT NULL DEFAULT '',
+    birth_info TEXT NOT NULL DEFAULT '',
+    birth_place TEXT NOT NULL DEFAULT '',
+    birth_date TEXT NOT NULL DEFAULT '',
     photo_name TEXT,
     sort_order INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY(submission_id) REFERENCES team_roster_submissions(id) ON DELETE CASCADE
@@ -108,6 +199,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS participant_registrations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     event_id INTEGER NOT NULL,
+    team_account_id INTEGER REFERENCES team_accounts(id) ON DELETE CASCADE,
     team_name TEXT NOT NULL,
     logo_name TEXT NOT NULL,
     event_category TEXT NOT NULL DEFAULT '',
@@ -227,17 +319,213 @@ db.exec(`
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS voter_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    whatsapp TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    auth_version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS voter_password_resets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    voter_account_id INTEGER NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(voter_account_id) REFERENCES voter_accounts(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS voter_password_resets_voter_idx
+    ON voter_password_resets(voter_account_id, expires_at);
+  CREATE TABLE IF NOT EXISTS voting_config (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    qris_instructions TEXT NOT NULL DEFAULT '',
+    qris_image_name TEXT
+  );
+  INSERT OR IGNORE INTO voting_config(id) VALUES(1);
+  CREATE TABLE IF NOT EXISTS voting_categories (
+    event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    event_category TEXT NOT NULL,
+    is_open INTEGER NOT NULL DEFAULT 0 CHECK(is_open IN (0,1)),
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(event_id,event_category)
+  );
+  CREATE TABLE IF NOT EXISTS voting_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    voter_id INTEGER NOT NULL REFERENCES voter_accounts(id),
+    amount INTEGER NOT NULL CHECK(amount > 0),
+    points INTEGER NOT NULL CHECK(points > 0),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+    proof_name TEXT,
+    reviewed_by_admin_id INTEGER REFERENCES admins(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_at TEXT,
+    provider_order_id TEXT,
+    provider_transaction_id TEXT,
+    provider_qr_url TEXT,
+    provider_status TEXT,
+    CHECK(amount = points * 1000)
+  );
+  CREATE INDEX IF NOT EXISTS voting_payments_status_idx
+    ON voting_payments(status,created_at DESC,id DESC);
+  CREATE TABLE IF NOT EXISTS voting_votes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    voter_id INTEGER NOT NULL REFERENCES voter_accounts(id),
+    event_id INTEGER NOT NULL,
+    event_category TEXT NOT NULL,
+    player_id INTEGER NOT NULL,
+    player_name TEXT NOT NULL,
+    player_number INTEGER NOT NULL,
+    team_name TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS voting_votes_category_idx
+    ON voting_votes(event_id,event_category,player_id);
+  CREATE INDEX IF NOT EXISTS voting_votes_voter_idx
+    ON voting_votes(voter_id,created_at DESC,id DESC);
+  CREATE TABLE IF NOT EXISTS voting_wallet_transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    voter_id INTEGER NOT NULL REFERENCES voter_accounts(id),
+    delta_points INTEGER NOT NULL CHECK(delta_points<>0),
+    payment_id INTEGER UNIQUE REFERENCES voting_payments(id),
+    vote_id INTEGER UNIQUE REFERENCES voting_votes(id),
+    description TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK((payment_id IS NOT NULL AND vote_id IS NULL) OR
+      (payment_id IS NULL AND vote_id IS NOT NULL) OR
+      (payment_id IS NULL AND vote_id IS NULL))
+  );
+  CREATE INDEX IF NOT EXISTS voting_wallet_voter_idx
+    ON voting_wallet_transactions(voter_id,created_at DESC,id DESC);
+  CREATE TABLE IF NOT EXISTS sponsors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    logo_name TEXT NOT NULL UNIQUE,
+    link_url TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS ifl_members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_code TEXT NOT NULL UNIQUE,
+    member_type TEXT NOT NULL CHECK(member_type IN ('player','coach','official')),
+    member_name TEXT NOT NULL,
+    team_name TEXT NOT NULL,
+    team_account_id INTEGER REFERENCES team_accounts(id) ON DELETE SET NULL,
+    source_type TEXT NOT NULL CHECK(source_type IN ('manual','team_player','team_staff')),
+    source_id INTEGER,
+    jersey_number INTEGER,
+    position TEXT NOT NULL DEFAULT '',
+    photo_name TEXT,
+    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','inactive')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(source_type,source_id)
+  );
+  CREATE INDEX IF NOT EXISTS ifl_members_name_idx
+    ON ifl_members(member_name COLLATE NOCASE,team_name COLLATE NOCASE);
+  CREATE TABLE IF NOT EXISTS ifl_member_cards (
+    member_id INTEGER PRIMARY KEY REFERENCES ifl_members(id) ON DELETE RESTRICT,
+    token_hash TEXT NOT NULL UNIQUE,
+    token_encrypted TEXT,
+    card_enabled INTEGER NOT NULL DEFAULT 1 CHECK(card_enabled IN (0,1)),
+    issued_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    issued_by_admin_id INTEGER REFERENCES admins(id) ON DELETE SET NULL
+  );
+  CREATE TABLE IF NOT EXISTS ifl_participant_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL UNIQUE REFERENCES ifl_members(id) ON DELETE CASCADE,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    auth_version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS ifl_app_migrations (
+    migration_key TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
 `);
+db.exec(`DROP TABLE IF EXISTS ifl_access_logs;
+  DROP TABLE IF EXISTS ifl_event_access;
+  DROP TABLE IF EXISTS ifl_pass_events;
+  DROP TABLE IF EXISTS ifl_gate_users;`);
+function migrateVotingPaymentTable() {
+  const tableInfo = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='voting_payments'").get();
+  if (!tableInfo || !tableInfo.sql) return;
+  // Manual admin point credits may use non-package values, so this table intentionally accepts
+  // any positive amount/points pair that preserves the amount = points * 1000 invariant.
+}
+migrateVotingPaymentTable();
+const votingPaymentColumns = new Set(db.pragma('table_info(voting_payments)').map(column => column.name));
+for (const column of ['provider_order_id', 'provider_transaction_id', 'provider_qr_url', 'provider_status']) {
+  if (!votingPaymentColumns.has(column)) {
+    db.exec(`ALTER TABLE voting_payments ADD COLUMN ${column} TEXT`);
+  }
+}
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS voting_payments_provider_order_idx
+  ON voting_payments(provider_order_id) WHERE provider_order_id IS NOT NULL`);
+const sponsorColumns = new Set(db.pragma('table_info(sponsors)').map(column => column.name));
+if (!sponsorColumns.has('role')) db.exec("ALTER TABLE sponsors ADD COLUMN role TEXT NOT NULL DEFAULT ''");
+const memberCardColumns = new Set(db.pragma('table_info(ifl_member_cards)').map(column => column.name));
+if (!memberCardColumns.has('token_encrypted')) {
+  db.exec('ALTER TABLE ifl_member_cards ADD COLUMN token_encrypted TEXT');
+}
+const voterAccountColumns = new Set(db.pragma('table_info(voter_accounts)').map(column => column.name));
+if (!voterAccountColumns.has('auth_version')) {
+  db.exec('ALTER TABLE voter_accounts ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1');
+}
+const teamAccountColumns = new Set(db.pragma('table_info(team_accounts)').map(column => column.name));
+if (!teamAccountColumns.has('email')) db.exec('ALTER TABLE team_accounts ADD COLUMN email TEXT COLLATE NOCASE');
+if (!teamAccountColumns.has('auth_version')) db.exec('ALTER TABLE team_accounts ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1');
+if (!teamAccountColumns.has('team_type')) db.exec("ALTER TABLE team_accounts ADD COLUMN team_type TEXT NOT NULL DEFAULT 'Club'");
+db.exec("UPDATE team_accounts SET team_type='Club' WHERE team_type='Klub'");
+db.exec("UPDATE team_accounts SET team_type='Student' WHERE team_type='Sekolah'");
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS team_accounts_email_idx
+  ON team_accounts(email COLLATE NOCASE) WHERE email IS NOT NULL`);
+const teamAccountPlayerColumns = new Set(db.pragma('table_info(team_account_players)').map(column => column.name));
+for (const [column, definition] of Object.entries({
+  birth_place: "TEXT NOT NULL DEFAULT ''",
+  birth_date: "TEXT NOT NULL DEFAULT ''",
+  nik: "TEXT NOT NULL DEFAULT ''",
+  photo_name: 'TEXT',
+  verified: 'INTEGER NOT NULL DEFAULT 0',
+  verified_at: 'TEXT',
+  verified_by_admin_id: 'INTEGER'
+})) {
+  if (!teamAccountPlayerColumns.has(column)) {
+    db.exec(`ALTER TABLE team_account_players ADD COLUMN ${column} ${definition}`);
+  }
+}
 const eventTeamColumns = new Set(db.pragma('table_info(event_teams)').map(column => column.name));
 if (!eventTeamColumns.has('event_category')) {
   db.exec("ALTER TABLE event_teams ADD COLUMN event_category TEXT NOT NULL DEFAULT ''");
 }
+if (!eventTeamColumns.has('team_account_id')) {
+  db.exec('ALTER TABLE event_teams ADD COLUMN team_account_id INTEGER REFERENCES team_accounts(id) ON DELETE SET NULL');
+}
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS event_teams_account_event_idx
+  ON event_teams(event_id, team_account_id) WHERE team_account_id IS NOT NULL`);
 const rosterPlayerColumns = new Set(db.pragma('table_info(team_roster_players)').map(column => column.name));
 if (!rosterPlayerColumns.has('position')) db.exec("ALTER TABLE team_roster_players ADD COLUMN position TEXT NOT NULL DEFAULT ''");
+if (!rosterPlayerColumns.has('birth_place')) db.exec("ALTER TABLE team_roster_players ADD COLUMN birth_place TEXT NOT NULL DEFAULT ''");
+if (!rosterPlayerColumns.has('birth_date')) db.exec("ALTER TABLE team_roster_players ADD COLUMN birth_date TEXT NOT NULL DEFAULT ''");
+if (!rosterPlayerColumns.has('birth_info')) {
+  db.exec("ALTER TABLE team_roster_players ADD COLUMN birth_info TEXT NOT NULL DEFAULT ''");
+}
+db.exec(`UPDATE team_roster_players SET birth_info=TRIM(
+  COALESCE(birth_place,'') ||
+  CASE WHEN COALESCE(birth_place,'')<>'' AND COALESCE(birth_date,'')<>'' THEN ', ' ELSE '' END ||
+  COALESCE(birth_date,'')
+) WHERE COALESCE(birth_info,'')='' AND (COALESCE(birth_place,'')<>'' OR COALESCE(birth_date,'')<>'')`);
 if (!rosterPlayerColumns.has('photo_name')) db.exec('ALTER TABLE team_roster_players ADD COLUMN photo_name TEXT');
 const rosterStaffColumns = new Set(db.pragma('table_info(team_roster_staff)').map(column => column.name));
 if (!rosterStaffColumns.has('position')) db.exec("ALTER TABLE team_roster_staff ADD COLUMN position TEXT NOT NULL DEFAULT ''");
 if (!rosterStaffColumns.has('photo_name')) db.exec('ALTER TABLE team_roster_staff ADD COLUMN photo_name TEXT');
+const teamAccountStaffColumns = new Set(db.pragma('table_info(team_account_staff)').map(column => column.name));
+if (!teamAccountStaffColumns.has('photo_name')) db.exec('ALTER TABLE team_account_staff ADD COLUMN photo_name TEXT');
 const participantColumns = new Set(db.pragma('table_info(participant_registrations)').map(column => column.name));
 if (!participantColumns.has('event_category')) db.exec("ALTER TABLE participant_registrations ADD COLUMN event_category TEXT NOT NULL DEFAULT ''");
 if (!participantColumns.has('roster_required')) db.exec('ALTER TABLE participant_registrations ADD COLUMN roster_required INTEGER NOT NULL DEFAULT 0');
@@ -283,9 +571,21 @@ if (!competitionConfigColumns.has('group_stage_confirmed')) {
 }
 const eventColumns = new Set(db.pragma('table_info(events)').map(column => column.name));
 if (!eventColumns.has('categories')) db.exec("ALTER TABLE events ADD COLUMN categories TEXT NOT NULL DEFAULT '[]'");
+if (!eventColumns.has('category_birth_year_minimums')) {
+  db.exec("ALTER TABLE events ADD COLUMN category_birth_year_minimums TEXT NOT NULL DEFAULT '{}'");
+}
+if (!eventColumns.has('max_players_per_team')) {
+  db.exec('ALTER TABLE events ADD COLUMN max_players_per_team INTEGER NOT NULL DEFAULT 30');
+}
 if (!eventColumns.has('registration_token')) db.exec('ALTER TABLE events ADD COLUMN registration_token TEXT');
 const registrationColumns = new Set(db.pragma('table_info(participant_registrations)').map(column => column.name));
 if (registrationColumns.has('roster_token')) db.exec('UPDATE participant_registrations SET roster_token=NULL');
+if (!registrationColumns.has('team_account_id')) {
+  db.exec('ALTER TABLE participant_registrations ADD COLUMN team_account_id INTEGER REFERENCES team_accounts(id) ON DELETE CASCADE');
+}
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS participant_registrations_account_event_idx
+  ON participant_registrations(event_id,team_account_id)
+  WHERE team_account_id IS NOT NULL AND status IN ('pending','approved')`);
 if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='team_roster_links'").get()) {
   db.exec('DELETE FROM team_roster_links');
 }
@@ -297,8 +597,13 @@ const seedSettings = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUE
   ['contact_phone_2', ''],
   ['contact_email', ''],
   ['venue', 'Pontianak, Kalimantan Barat'],
-  ['about', 'IFL Event menghadirkan kompetisi futsal, kegiatan komunitas, expo, dan seminar. Bersama Fafage Academy Pontianak, kami mendukung perkembangan talenta futsal dan semangat sportivitas.']
+  ['about', 'IFL Event menghadirkan kompetisi futsal, kegiatan komunitas, expo, dan seminar. Bersama Proton Academy Pontianak, kami mendukung perkembangan talenta futsal dan semangat sportivitas.']
 ].forEach(row => seedSettings.run(...row));
+db.prepare('UPDATE settings SET value = ? WHERE key = ? AND value = ?').run(
+  'IFL Event menghadirkan kompetisi futsal, kegiatan komunitas, expo, dan seminar. Bersama Proton Academy Pontianak, kami mendukung perkembangan talenta futsal dan semangat sportivitas.',
+  'about',
+  'IFL Event menghadirkan kompetisi futsal, kegiatan komunitas, expo, dan seminar. Bersama Proton Academy Pontianak, kami mendukung perkembangan talenta futsal dan semangat sportivitas.'
+);
 
 const adminCount = db.prepare('SELECT COUNT(*) AS n FROM admins').get().n;
 if (adminCount === 0) {
@@ -334,7 +639,7 @@ app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 
 const SQLiteStore = SQLiteStoreFactory(session);
-app.use(session({
+const adminSession = session({
   store: new SQLiteStore({ db: 'sessions.sqlite', dir: DATA_DIR, table: 'sessions' }),
   secret: process.env.SESSION_SECRET || 'development-only-secret-not-for-production-123456',
   resave: false,
@@ -346,7 +651,8 @@ app.use(session({
     secure: process.env.NODE_ENV === 'production',
     maxAge: 1000 * 60 * 60 * 4
   }
-}));
+});
+app.use(adminSession);
 
 // Cegah permintaan perubahan data lintas situs. Pada production, permintaan mutasi browser
 // harus membawa Origin yang persis sama dengan host aplikasi.
@@ -371,7 +677,7 @@ const loginLimiter = rateLimit({
   limit: 10,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
-  message: { error: 'Terlalu banyak percobaan login. Coba lagi dalam 15 menit.' }
+  message: { error: 'Terlalu banyak percobaan login. Silakan coba lagi nanti.' }
 });
 const participantRegistrationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -387,13 +693,118 @@ const rosterPhotoLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Terlalu banyak unggahan foto. Coba lagi dalam 15 menit.' }
 });
-
+const passwordResetRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Terlalu banyak permintaan reset password. Coba lagi dalam 15 menit.' }
+});
+const passwordResetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Terlalu banyak percobaan reset password. Coba lagi dalam 15 menit.' }
+});
+const votingPurchaseLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Terlalu banyak permintaan voucher. Coba lagi dalam 15 menit.' }
+});
+const votingVoteLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Terlalu banyak vote dalam waktu singkat. Coba lagi sebentar lagi.' }
+});
 function requireAdmin(req, res, next) {
   if (!req.session.adminId) return res.status(401).json({ error: 'Sesi admin berakhir. Silakan login kembali.' });
   next();
 }
+function requireLinkRegistration(req, res, next) {
+  if (!LINK_REGISTRATION_ENABLED) return apiError(res, 'Pendaftaran tim lewat link sudah dinonaktifkan.', 410);
+  next();
+}
+function requireTeam(req, res, next) {
+  if (!req.session.teamAccountId) return res.status(401).json({ error: 'Sesi tim berakhir. Silakan login kembali.' });
+  const team = db.prepare('SELECT auth_version FROM team_accounts WHERE id=?').get(req.session.teamAccountId);
+  if (!team || req.session.teamAuthVersion !== team.auth_version) {
+    return res.status(401).json({ error: 'Sesi tim berakhir. Silakan login kembali.' });
+  }
+  next();
+}
+function requireParticipant(req, res, next) {
+  if (!req.session.participantAccountId) {
+    return res.status(401).json({ error: 'Silakan login ke akun peserta.' });
+  }
+  const account = db.prepare(`SELECT a.auth_version,m.id AS member_id,m.status,m.source_type,m.source_id
+    FROM ifl_participant_accounts a JOIN ifl_members m ON m.id=a.member_id
+    WHERE a.id=?`).get(req.session.participantAccountId);
+  if (!account || account.auth_version !== req.session.participantAuthVersion ||
+      !passMemberSourceIsValid(account)) {
+    delete req.session.participantAccountId;
+    delete req.session.participantAuthVersion;
+    delete req.session.participantUsername;
+    return res.status(401).json({ error: 'Akun peserta tidak aktif. Hubungi admin IFL.' });
+  }
+  next();
+}
+function requireVoter(req, res, next) {
+  if (!req.session.voterId) return res.status(401).json({ error: 'Silakan masuk ke akun voting terlebih dahulu.' });
+  const voter = db.prepare('SELECT id,auth_version FROM voter_accounts WHERE id=?').get(req.session.voterId);
+  if (!voter) {
+    delete req.session.voterId;
+    delete req.session.voterAuthVersion;
+    return res.status(401).json({ error: 'Sesi akun voting berakhir. Silakan masuk kembali.' });
+  }
+  if (req.session.voterAuthVersion !== voter.auth_version) {
+    delete req.session.voterId;
+    delete req.session.voterAuthVersion;
+    return res.status(401).json({ error: 'Sesi akun voting berakhir. Silakan masuk kembali.' });
+  }
+  next();
+}
 function cleanText(value, max = 200) {
   return String(value ?? '').trim().slice(0, max);
+}
+function validBirthDate(value) {
+  const date = String(value ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === date &&
+    date <= new Date().toISOString().slice(0, 10);
+}
+function normalizedEmail(value) {
+  return String(value ?? '').trim().toLocaleLowerCase('en-US');
+}
+function validEmail(value) {
+  return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
+}
+function validImageUpload(contentType, buffer) {
+  if (!Buffer.isBuffer(buffer)) return false;
+  if (contentType === 'image/png') {
+    return buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  }
+  if (contentType === 'image/jpeg') return buffer.length >= 3 && buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255;
+  if (contentType === 'image/webp') {
+    return buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
+  }
+  return false;
+}
+function validTeamAccountName(value) {
+  return value.length <= 100 && /^\p{L}+(?: +\p{L}+)*$/u.test(value);
+}
+function validTeamUsername(value) {
+  return value.length >= 3 && value.length <= 254 && /^[\p{L}\p{N}._@+-]+$/u.test(value);
+}
+function combinedBirthInfo(value, place = '', date = '') {
+  const birthInfo = cleanText(value, 160) || [cleanText(place, 100), cleanText(date, 10)].filter(Boolean).join(', ');
+  return capitalizeWords(birthInfo, 160);
 }
 function capitalizeWords(value, max = 200) {
   return cleanText(value, max).toLocaleLowerCase('id-ID')
@@ -437,6 +848,35 @@ function cleanCategories(value) {
     categories.push(name);
   }
   return categories.length <= 20 ? categories : null;
+}
+function parseEventMaxPlayers(value, fallback = 30) {
+  const rawValue = value === undefined || value === null ? fallback : value;
+  if (typeof rawValue !== 'number' && typeof rawValue !== 'string') return null;
+  const normalized = typeof rawValue === 'string' ? rawValue.trim() : rawValue;
+  if (typeof normalized === 'string' && !/^\d+$/.test(normalized)) return null;
+  const maxPlayers = Number(normalized);
+  return Number.isInteger(maxPlayers) && maxPlayers >= 1 && maxPlayers <= 30 ? maxPlayers : null;
+}
+function parseCategoryBirthYearMinimums(value) {
+  try {
+    const rules = JSON.parse(value || '{}');
+    return rules && typeof rules === 'object' && !Array.isArray(rules) ? rules : {};
+  } catch {
+    return {};
+  }
+}
+function cleanCategoryBirthYearMinimums(categories, value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const rules = {};
+  for (const [name, rawYear] of Object.entries(value)) {
+    const category = categories.find(item => item.toLocaleLowerCase('id-ID') === name.toLocaleLowerCase('id-ID'));
+    if (!category) return null;
+    if (rawYear === '' || rawYear === null || rawYear === undefined) continue;
+    const year = Number(rawYear);
+    if (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear()) return null;
+    rules[category] = year;
+  }
+  return rules;
 }
 function validEventCategory(eventId, value) {
   const category = cleanText(value, 40);
@@ -698,7 +1138,8 @@ function getPublicParticipants(eventId) {
     WHERE s.status='approved' AND s.id=(SELECT MAX(latest.id) FROM team_roster_submissions latest
       WHERE latest.event_team_id=s.event_team_id AND latest.status='approved')`).all();
   const submissionByTeam = new Map(submissions.map(row => [row.event_team_id, row.id]));
-  const players = db.prepare(`SELECT submission_id,id,player_name,jersey_number,position,photo_name
+  const players = db.prepare(`SELECT submission_id,id,player_name,jersey_number,position,
+    birth_info,birth_place,birth_date,photo_name
     FROM team_roster_players ORDER BY sort_order,id`).all();
   const staff = db.prepare(`SELECT submission_id,staff_name,role,position,photo_name
     FROM team_roster_staff ORDER BY sort_order,id`).all();
@@ -708,7 +1149,9 @@ function getPublicParticipants(eventId) {
     if (!playersBySubmission.has(player.submission_id)) playersBySubmission.set(player.submission_id, []);
     playersBySubmission.get(player.submission_id).push({
       id: player.id, name: player.player_name, number: player.jersey_number,
-      position: player.position, photo: player.photo_name
+      position: player.position,
+      birth_info: combinedBirthInfo(player.birth_info, player.birth_place, player.birth_date),
+      photo: player.photo_name
     });
   }
   for (const official of staff) {
@@ -732,10 +1175,31 @@ function getPublicParticipants(eventId) {
 function publicEvent(event) {
   const participantCount = db.prepare('SELECT COUNT(*) AS count FROM event_teams WHERE event_id=?').get(event.id).count;
   const { registration_token, ...publicDetails } = event;
-  return { ...publicDetails, categories: parseCategories(event.categories), participant_count: participantCount };
+  return {
+    ...publicDetails,
+    categories: parseCategories(event.categories),
+    category_birth_year_minimums: parseCategoryBirthYearMinimums(event.category_birth_year_minimums),
+    participant_count: participantCount
+  };
 }
 function normalizeTeamName(value) {
   return String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('id-ID');
+}
+function calculatePlayerAge(birthDate) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(birthDate || ''));
+  if (!match) return null;
+  const birthYear = Number(match[1]);
+  const birthMonth = Number(match[2]);
+  const birthDay = Number(match[3]);
+  const parsedDate = new Date(Date.UTC(birthYear, birthMonth - 1, birthDay));
+  if (parsedDate.getUTCFullYear() !== birthYear ||
+      parsedDate.getUTCMonth() !== birthMonth - 1 ||
+      parsedDate.getUTCDate() !== birthDay) return null;
+  const today = new Date();
+  const birthdayHasPassed = today.getMonth() + 1 > birthMonth ||
+    (today.getMonth() + 1 === birthMonth && today.getDate() >= birthDay);
+  const age = today.getFullYear() - birthYear - (birthdayHasPassed ? 0 : 1);
+  return age >= 0 ? age : null;
 }
 function updateApprovedTeamMatchNames(matches, oldName, newName) {
   const update = db.prepare('UPDATE matches SET home_team=?,away_team=? WHERE id=?');
@@ -909,13 +1373,15 @@ app.get('/api/public', (req, res) => {
   const events = db.prepare(`SELECT * FROM events ORDER BY start_date ASC, id DESC`).all().map(publicEvent);
   const matches = getPublicMatches();
   const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(x => [x.key, x.value]));
-  res.json({ events, matches, settings });
+  const sponsors = db.prepare('SELECT id,name,role,logo_name,link_url FROM sponsors ORDER BY id').all();
+  res.json({ events, matches, settings, sponsors });
 });
 app.get('/api/public/events/:id', (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID event tidak valid.');
   const event = db.prepare('SELECT * FROM events WHERE id=?').get(id);
   if (!event) return apiError(res, 'Event tidak ditemukan.', 404);
+  res.set('Cache-Control', 'no-store');
   const participants = getPublicParticipants(id);
   const matches = getPublicMatches(id);
   const categories = [...new Set(matches.filter(match => match.phase === 'group').map(match => match.event_category))];
@@ -937,21 +1403,21 @@ app.get('/api/public/events/:id', (req, res) => {
           AND LOWER(TRIM(team.team_name))=LOWER(TRIM(CASE ms.team_side
             WHEN 'home' THEN m.home_team ELSE m.away_team END)) LIMIT 1
       )
-      WHERE m.event_id=? AND m.event_category=? AND m.status='Selesai'
+      WHERE m.event_id=? AND m.event_category=? AND m.status='Selesai' AND m.phase='knockout'
       GROUP BY ms.player_name,ms.jersey_number,et.team_name,et.logo_name,p.photo_name
       ORDER BY goals DESC,name COLLATE NOCASE,team COLLATE NOCASE`).all(id, category);
     return [category, rows.map(row => ({ ...row, event_category: category }))];
   }));
   res.json({ event: publicEvent(event), matches, participants, standings, leaderboard });
 });
-app.get('/api/public/registrations/:token', (req, res) => {
+app.get('/api/public/registrations/:token', requireLinkRegistration, (req, res) => {
   const token = String(req.params.token || '');
   if (!/^[a-f0-9]{48}$/.test(token)) return apiError(res, 'Link pendaftaran tidak valid.', 404);
-  const event = db.prepare('SELECT id,title,start_date,end_date,location,categories FROM events WHERE registration_token=?').get(token);
+  const event = db.prepare('SELECT id,title,start_date,end_date,location,categories,max_players_per_team FROM events WHERE registration_token=?').get(token);
   if (!event) return apiError(res, 'Link pendaftaran tidak aktif atau sudah diganti.', 404);
   res.json({ event: { ...event, categories: parseCategories(event.categories) } });
 });
-app.post('/api/public/registrations/:token', participantRegistrationLimiter, express.raw({
+app.post('/api/public/registrations/:token', requireLinkRegistration, participantRegistrationLimiter, express.raw({
   type: ['image/png', 'image/jpeg', 'image/webp'],
   limit: '1mb'
 }), async (req, res, next) => {
@@ -1022,7 +1488,7 @@ app.post('/api/public/registrations/:token', participantRegistrationLimiter, exp
     return next(error);
   }
 });
-app.put('/api/public/registrations/:token/:registrationId/photos/:kind/:index', rosterPhotoLimiter, express.raw({
+app.put('/api/public/registrations/:token/:registrationId/photos/:kind/:index', requireLinkRegistration, rosterPhotoLimiter, express.raw({
   type: ['image/png', 'image/jpeg', 'image/webp'],
   limit: '1mb'
 }), async (req, res, next) => {
@@ -1060,7 +1526,7 @@ app.put('/api/public/registrations/:token/:registrationId/photos/:kind/:index', 
   }
   res.json({ ok: true, photo_name: filename });
 });
-app.put('/api/public/registrations/:token/:registrationId/roster', (req, res) => {
+app.put('/api/public/registrations/:token/:registrationId/roster', requireLinkRegistration, (req, res) => {
   const token = String(req.params.token || '');
   const registrationId = Number(req.params.registrationId);
   if (!/^[a-f0-9]{48}$/.test(token) || !Number.isInteger(registrationId) || registrationId < 1) {
@@ -1073,16 +1539,24 @@ app.put('/api/public/registrations/:token/:registrationId/roster', (req, res) =>
   const players = req.body?.players;
   const staff = req.body?.staff;
   const category = validEventCategory(registration.event_id, req.body?.event_category);
+  const maxPlayersPerTeam = db.prepare('SELECT max_players_per_team FROM events WHERE id=?')
+    .get(registration.event_id)?.max_players_per_team ?? 30;
   if (!category || category !== registration.event_category || !Array.isArray(players) ||
-      players.length < 1 || players.length > 30 || !Array.isArray(staff) || staff.length < 2 || staff.length > 10) {
-    return apiError(res, 'Kategori, 1–30 pemain, dan 2–10 pelatih/ofisial wajib diisi.');
+      players.length < 1 || players.length > maxPlayersPerTeam || !Array.isArray(staff) || staff.length < 2 || staff.length > 10) {
+    return apiError(res, `Kategori, 1–${maxPlayersPerTeam} pemain, dan 2–10 pelatih/ofisial wajib diisi.`);
   }
   const seenNumbers = new Set();
   for (const [index, player] of players.entries()) {
     const name = capitalizeWords(player?.name, 100);
     const position = capitalizeWords(player?.position, 60);
+    const birthInfo = combinedBirthInfo(
+      player?.birth_info,
+      capitalizeWords(player?.birth_place, 100),
+      cleanText(player?.birth_date, 10)
+    );
     const number = Number(player?.number);
-    if (!name || !Number.isInteger(number) || number < 0 || number > 9999 || !position) {
+    if (!name || !Number.isInteger(number) || number < 0 || number > 9999 || !position ||
+        !birthInfo) {
       return apiError(res, `Data pemain ke-${index + 1} belum lengkap atau tidak valid.`);
     }
     if (seenNumbers.has(number)) return apiError(res, 'Nomor punggung pemain tidak boleh sama.');
@@ -1110,7 +1584,13 @@ app.put('/api/public/registrations/:token/:registrationId/roster', (req, res) =>
     if (!photo) return apiError(res, `Foto pemain ke-${index + 1} wajib diunggah.`);
     intakePlayers.push({
       name: capitalizeWords(player.name, 100), number: Number(player.number),
-      position: capitalizeWords(player.position, 60), photo
+      position: capitalizeWords(player.position, 60),
+      birth_info: combinedBirthInfo(
+        player.birth_info,
+        capitalizeWords(player.birth_place, 100),
+        cleanText(player.birth_date, 10)
+      ),
+      photo
     });
   }
   const intakeStaff = [];
@@ -1156,6 +1636,1511 @@ app.post('/api/logout', (req, res) => {
   });
 });
 
+function getVoterBalance(voterId) {
+  return db.prepare('SELECT COALESCE(SUM(delta_points),0) AS balance FROM voting_wallet_transactions WHERE voter_id=?')
+    .get(voterId).balance;
+}
+async function requestMidtrans(pathname, options = {}) {
+  const response = await fetch(`${MIDTRANS_API_BASE_URL}${pathname}`, {
+    ...options,
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${MIDTRANS_SERVER_KEY}:`).toString('base64')}`,
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {})
+    },
+    signal: AbortSignal.timeout(15000)
+  });
+  const text = await response.text();
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    throw new Error(`Midtrans mengembalikan respons yang tidak valid (HTTP ${response.status}).`);
+  }
+  if (!response.ok) {
+    throw new Error(payload.status_message || `Midtrans menolak permintaan (HTTP ${response.status}).`);
+  }
+  return payload;
+}
+function validMidtransQrUrl(value) {
+  try {
+    const url = new URL(value);
+    const localTestUrl = process.env.NODE_ENV === 'test' &&
+      MIDTRANS_API_BASE_URL.startsWith('http://127.0.0.1:');
+    return url.origin === MIDTRANS_API_BASE_URL &&
+      (url.protocol === 'https:' || (localTestUrl && url.protocol === 'http:')) &&
+      !url.username && !url.password &&
+      /^\/v[24]\/qris\/[A-Za-z0-9_-]+\/qr-code$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+function midtransSignatureMatches(notification) {
+  if (!MIDTRANS_SERVER_KEY || typeof notification.signature_key !== 'string') return false;
+  const expected = createHash('sha512')
+    .update(`${notification.order_id}${notification.status_code}${notification.gross_amount}${MIDTRANS_SERVER_KEY}`)
+    .digest();
+  const received = Buffer.from(notification.signature_key, 'hex');
+  return received.length === expected.length && timingSafeEqual(received, expected);
+}
+function applyMidtransNotification(payment, notification) {
+  return db.transaction(() => {
+    const current = db.prepare(`SELECT id,status,provider_transaction_id
+      FROM voting_payments WHERE id=?`).get(payment.id);
+    if (!current) return { error: 'Transaksi tidak ditemukan.', status: 404 };
+    if (current.provider_transaction_id && current.provider_transaction_id !== notification.transaction_id) {
+      return { error: 'ID transaksi Midtrans tidak cocok.', status: 409 };
+    }
+
+    const transactionStatus = String(notification.transaction_status || '').toLowerCase();
+    const isPaid = notification.status_code === '200' &&
+      ['settlement', 'capture'].includes(transactionStatus) &&
+      String(notification.fraud_status || '').toLowerCase() === 'accept';
+    const isRejected = ['expire', 'deny', 'cancel', 'failure'].includes(transactionStatus);
+
+    if (isPaid && current.status !== 'approved') {
+      const updated = db.prepare(`UPDATE voting_payments
+        SET status='approved',provider_status=?,provider_transaction_id=?
+        WHERE id=? AND status!='approved'`).run(
+        transactionStatus, notification.transaction_id, payment.id
+      );
+      if (updated.changes) {
+        db.prepare(`INSERT INTO voting_wallet_transactions(voter_id,delta_points,payment_id,description)
+          VALUES(?,?,?,?)`).run(
+          payment.voter_id,
+          payment.points,
+          payment.id,
+          `Voucher voting Rp${payment.amount}`
+        );
+      }
+    } else if (isRejected) {
+      db.prepare(`UPDATE voting_payments SET status='rejected',provider_status=?
+        WHERE id=? AND status='pending'`).run(transactionStatus, payment.id);
+    } else {
+      db.prepare(`UPDATE voting_payments SET provider_status=? WHERE id=? AND status='pending'`)
+        .run(transactionStatus || 'pending', payment.id);
+    }
+
+    const result = db.prepare('SELECT status FROM voting_payments WHERE id=?').get(payment.id);
+    return { ok: true, status: result.status };
+  }).immediate();
+}
+function votingImageName(name) {
+  return typeof name === 'string' && /^[0-9a-f-]{36}\.(?:png|jpg|webp)$/i.test(name);
+}
+function votingImageExtension(contentType) {
+  return { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[contentType] || null;
+}
+function saveVoterSession(req, voterId, next, res, payload, status = 200) {
+  req.session.regenerate(error => {
+    if (error) return next(error);
+    req.session.voterId = voterId;
+    const voter = db.prepare('SELECT auth_version FROM voter_accounts WHERE id=?').get(voterId);
+    req.session.voterAuthVersion = voter?.auth_version || 1;
+    req.session.save(saveError => {
+      if (saveError) return next(saveError);
+      res.status(status).json(payload);
+    });
+  });
+}
+app.get('/api/voting/session', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!req.session.voterId) return res.json({ authenticated: false });
+  const voter = db.prepare('SELECT id,name,email,whatsapp,auth_version FROM voter_accounts WHERE id=?').get(req.session.voterId);
+  if (!voter) return res.json({ authenticated: false });
+  if (req.session.voterAuthVersion !== voter.auth_version) {
+    delete req.session.voterId;
+    delete req.session.voterAuthVersion;
+    return res.json({ authenticated: false });
+  }
+  res.json({ authenticated: true, voter: { ...voter, balance: getVoterBalance(voter.id) } });
+});
+app.post('/api/voting/register', loginLimiter, (req, res, next) => {
+  const name = cleanText(req.body?.name, 100);
+  const email = normalizedEmail(req.body?.email);
+  const whatsapp = cleanText(req.body?.whatsapp, 30);
+  const password = String(req.body?.password ?? '');
+  const digits = whatsapp.replace(/\D/g, '');
+  if (name.length < 2 || !validEmail(email) || digits.length < 8 || digits.length > 15 ||
+      password.length < 12 || password.length > 200) {
+    return apiError(res, 'Isi nama (minimal 2 karakter), email valid, WhatsApp aktif, dan password 12–200 karakter.');
+  }
+  try {
+    const result = db.prepare(`INSERT INTO voter_accounts(name,email,whatsapp,password_hash)
+      VALUES(?,?,?,?)`).run(name, email, whatsapp, bcrypt.hashSync(password, 12));
+    saveVoterSession(req, Number(result.lastInsertRowid), next, res, {
+      ok: true,
+      voter: { id: Number(result.lastInsertRowid), name, email, whatsapp, balance: 0 }
+    }, 201);
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') return apiError(res, 'Email sudah terdaftar.', 409);
+    return next(error);
+  }
+});
+app.post('/api/voting/login', loginLimiter, (req, res, next) => {
+  const email = normalizedEmail(req.body?.email);
+  const password = String(req.body?.password ?? '');
+  const voter = db.prepare('SELECT id,name,email,whatsapp,password_hash,auth_version FROM voter_accounts WHERE email=?').get(email);
+  if (!voter || !bcrypt.compareSync(password, voter.password_hash)) {
+    return apiError(res, 'Email atau password salah.', 401);
+  }
+  saveVoterSession(req, voter.id, next, res, {
+    ok: true,
+    voter: { id: voter.id, name: voter.name, email: voter.email, whatsapp: voter.whatsapp }
+  });
+});
+app.post('/api/voting/forgot-password', passwordResetRequestLimiter, async (req, res, next) => {
+  const email = normalizedEmail(req.body?.email);
+  if (!validEmail(email)) return apiError(res, 'Masukkan email yang valid.');
+  const delivery = passwordResetDelivery();
+  if (!delivery) {
+    return apiError(res, 'Fitur reset password belum dikonfigurasi. Admin perlu mengatur SMTP dan APP_BASE_URL.', 503);
+  }
+  const voter = db.prepare('SELECT id,name FROM voter_accounts WHERE email=?').get(email);
+  if (!voter) {
+    return res.status(202).json({ message: 'Jika email terdaftar, link reset akan dikirim ke email tersebut.' });
+  }
+  const token = randomBytes(32).toString('hex');
+  const tokenHash = createHash('sha256').update(token).digest('hex');
+  const expiresAt = Date.now() + 60 * 60 * 1000;
+  const resetUrl = new URL(`/voting?reset=${token}`, delivery.baseUrl).toString();
+  try {
+    db.transaction(() => {
+      db.prepare('DELETE FROM voter_password_resets WHERE voter_account_id=?').run(voter.id);
+      db.prepare(`INSERT INTO voter_password_resets(voter_account_id,token_hash,expires_at)
+        VALUES(?,?,?)`).run(voter.id, tokenHash, expiresAt);
+    })();
+    await delivery.transporter.sendMail({
+      from: delivery.from,
+      to: email,
+      subject: 'Reset password akun voting IFL Event',
+      text: `Halo ${voter.name},\n\nGunakan tautan berikut untuk membuat password voting baru. Tautan berlaku selama satu jam:\n${resetUrl}\n\nJika Anda tidak meminta reset password, abaikan email ini.`,
+      html: `<p>Halo ${voter.name},</p><p>Gunakan tautan berikut untuk membuat password voting baru. Tautan berlaku selama satu jam.</p><p><a href="${resetUrl}">Buat password baru</a></p><p>Jika Anda tidak meminta reset password, abaikan email ini.</p>`
+    });
+  } catch (error) {
+    try { db.prepare('DELETE FROM voter_password_resets WHERE token_hash=?').run(tokenHash); }
+    catch (cleanupError) { return next(cleanupError); }
+    console.error('Gagal mengirim email reset password akun voting:', error);
+    return apiError(res, 'Email reset gagal dikirim. Coba lagi nanti atau hubungi admin.', 503);
+  }
+  res.status(202).json({ message: 'Jika email terdaftar, link reset akan dikirim ke email tersebut.' });
+});
+app.post('/api/voting/reset-password', passwordResetLimiter, (req, res) => {
+  const token = String(req.body?.token || '');
+  const password = String(req.body?.password || '');
+  if (!/^[a-f0-9]{64}$/.test(token)) return apiError(res, 'Link reset password tidak valid atau sudah kedaluwarsa.', 400);
+  if (password.length < 12 || password.length > 200) return apiError(res, 'Password baru harus terdiri dari 12–200 karakter.');
+  const tokenHash = createHash('sha256').update(token).digest('hex');
+  const now = Date.now();
+  const updatePassword = db.transaction(() => {
+    const reset = db.prepare(`SELECT id,voter_account_id FROM voter_password_resets
+      WHERE token_hash=? AND used_at IS NULL AND expires_at>?`).get(tokenHash, now);
+    if (!reset) return false;
+    const used = db.prepare(`UPDATE voter_password_resets SET used_at=CURRENT_TIMESTAMP
+      WHERE id=? AND used_at IS NULL AND expires_at>?`).run(reset.id, now);
+    if (!used.changes) return false;
+    db.prepare(`UPDATE voter_accounts SET password_hash=?,auth_version=auth_version+1
+      WHERE id=?`).run(bcrypt.hashSync(password, 12), reset.voter_account_id);
+    db.prepare('DELETE FROM voter_password_resets WHERE voter_account_id=? AND id<>?')
+      .run(reset.voter_account_id, reset.id);
+    return true;
+  });
+  if (!updatePassword()) return apiError(res, 'Link reset password tidak valid atau sudah kedaluwarsa.', 400);
+  res.json({ ok: true, message: 'Password berhasil diperbarui. Silakan login kembali.' });
+});
+app.post('/api/voting/logout', requireVoter, (req, res) => {
+  req.session.destroy(error => {
+    if (error) return res.status(500).json({ error: 'Sesi tidak dapat ditutup. Coba lagi.' });
+    res.clearCookie('ifl.sid', { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production' });
+    res.json({ ok: true });
+  });
+});
+app.get('/api/voting/catalog', (req, res) => {
+  const events = db.prepare('SELECT id,title,categories FROM events ORDER BY start_date DESC,id DESC').all()
+    .map(event => ({
+      id: event.id,
+      title: event.title,
+      categories: parseCategories(event.categories).map(category => ({
+        name: category,
+        is_open: Boolean(db.prepare(`SELECT is_open FROM voting_categories
+          WHERE event_id=? AND event_category=?`).get(event.id, category)?.is_open)
+      }))
+    }));
+  const config = db.prepare('SELECT qris_instructions,qris_image_name FROM voting_config WHERE id=1').get();
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    events,
+    vouchers: [
+      { amount: 10000, points: 10 },
+      { amount: 15000, points: 15 },
+      { amount: 20000, points: 20 }
+    ],
+    qris_instructions: config?.qris_instructions || '',
+    qris_image_url: votingImageName(config?.qris_image_name) ? '/api/voting/qris' : null,
+    payment_mode: MIDTRANS_SERVER_KEY ? 'automatic' : 'manual',
+    points_per_vote: 1
+  });
+});
+app.get('/api/voting/qris', (req, res) => {
+  const config = db.prepare('SELECT qris_image_name FROM voting_config WHERE id=1').get();
+  if (!votingImageName(config?.qris_image_name)) return apiError(res, 'QRIS belum tersedia.', 404);
+  res.set('Cache-Control', 'public, max-age=300');
+  res.sendFile(path.join(VOTING_ASSETS_DIR, config.qris_image_name));
+});
+app.get('/api/voting/category', (req, res) => {
+  const eventId = Number(req.query.event_id);
+  const category = validEventCategory(eventId, req.query.event_category);
+  if (!category) return apiError(res, 'Event atau kategori voting tidak ditemukan.');
+  const voting = db.prepare(`SELECT is_open FROM voting_categories
+    WHERE event_id=? AND event_category=?`).get(eventId, category);
+  const players = db.prepare(`SELECT p.id,p.player_name AS name,p.jersey_number AS number,p.position,
+      p.photo_name AS photo,t.team_name AS team,t.logo_name AS team_logo
+    FROM event_teams t
+    JOIN team_roster_submissions s ON s.event_team_id=t.id AND s.status='approved'
+      AND s.id=(SELECT MAX(latest.id) FROM team_roster_submissions latest
+        WHERE latest.event_team_id=t.id AND latest.status='approved')
+    JOIN team_roster_players p ON p.submission_id=s.id
+    WHERE t.event_id=? AND t.event_category=?
+    ORDER BY t.sort_order,t.id,p.sort_order,p.jersey_number,p.id`).all(eventId, category);
+  const leaderboard = db.prepare(`SELECT v.player_id AS id,v.player_name AS name,v.player_number AS number,
+      v.team_name AS team,p.photo_name AS photo,COUNT(*) AS points
+    FROM voting_votes v LEFT JOIN team_roster_players p ON p.id=v.player_id
+    WHERE v.event_id=? AND v.event_category=?
+    GROUP BY v.player_id,v.player_name,v.player_number,v.team_name,p.photo_name
+    ORDER BY points DESC,name COLLATE NOCASE,team COLLATE NOCASE`).all(eventId, category);
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    event_id: eventId,
+    event_category: category,
+    is_open: Boolean(voting?.is_open),
+    players,
+    leaderboard
+  });
+});
+app.get('/api/voting/account', requireVoter, (req, res) => {
+  const voterId = req.session.voterId;
+  const voter = db.prepare('SELECT id,name,email,whatsapp FROM voter_accounts WHERE id=?').get(voterId);
+  const payments = db.prepare(`SELECT id,amount,points,status,proof_name,created_at,reviewed_at,provider_order_id
+    FROM voting_payments WHERE voter_id=? ORDER BY id DESC LIMIT 50`).all(voterId)
+    .map(payment => ({
+      ...payment,
+      proof_url: votingImageName(payment.proof_name) ? `/api/voting/payments/${payment.id}/proof` : null
+    }));
+  const history = db.prepare(`SELECT w.id,w.delta_points,w.description,w.created_at,
+      p.amount,p.points AS package_points,p.status AS payment_status,
+      v.player_name,v.team_name,v.event_category,e.title AS event_title
+    FROM voting_wallet_transactions w
+    LEFT JOIN voting_payments p ON p.id=w.payment_id
+    LEFT JOIN voting_votes v ON v.id=w.vote_id
+    LEFT JOIN events e ON e.id=v.event_id
+    WHERE w.voter_id=? ORDER BY w.id DESC LIMIT 50`).all(voterId);
+  res.set('Cache-Control', 'no-store');
+  res.json({ voter, balance: getVoterBalance(voterId), payments, history });
+});
+app.post('/api/voting/payments', requireVoter, votingPurchaseLimiter, async (req, res, next) => {
+  const packages = new Map([[10000, 10], [15000, 15], [20000, 20]]);
+  const amount = Number(req.body?.amount);
+  const points = packages.get(amount);
+  if (!points) return apiError(res, 'Paket voucher tidak valid.');
+  if (MIDTRANS_SERVER_KEY) {
+    const voter = db.prepare('SELECT name,email,whatsapp FROM voter_accounts WHERE id=?').get(req.session.voterId);
+    const orderId = `ifl-vote-${randomUUID()}`;
+    const paymentId = Number(db.prepare(`INSERT INTO voting_payments(voter_id,amount,points,provider_order_id)
+      VALUES(?,?,?,?)`).run(req.session.voterId, amount, points, orderId).lastInsertRowid);
+    let gatewayPayment;
+    let qrUrl;
+    try {
+      gatewayPayment = await requestMidtrans('/v2/charge', {
+        method: 'POST',
+        body: JSON.stringify({
+          payment_type: 'qris',
+          transaction_details: { order_id: orderId, gross_amount: amount },
+          item_details: [{ id: `voucher-${points}`, price: amount, quantity: 1, name: `Voucher voting ${points} poin` }],
+          customer_details: {
+            first_name: voter.name,
+            email: voter.email,
+            phone: voter.whatsapp
+          }
+        })
+      });
+      const qrAction = gatewayPayment.actions?.find(action => action.name === 'generate-qr-code-v2') ||
+        gatewayPayment.actions?.find(action => action.name === 'generate-qr-code');
+      if (gatewayPayment.order_id !== orderId || gatewayPayment.payment_type !== 'qris' ||
+          Number(gatewayPayment.gross_amount) !== amount || !gatewayPayment.transaction_id ||
+          !qrAction || !validMidtransQrUrl(qrAction.url)) {
+        throw new Error('Respons QRIS Midtrans tidak lengkap atau tidak valid.');
+      }
+      qrUrl = new URL(qrAction.url).toString();
+    } catch (error) {
+      db.prepare(`UPDATE voting_payments SET status='rejected',provider_status='charge_error'
+        WHERE id=? AND status='pending'`).run(paymentId);
+      console.error('Gagal membuat pembayaran QRIS Midtrans:', error.message);
+      return apiError(res, 'QRIS otomatis sedang tidak tersedia. Coba lagi beberapa saat.', 502);
+    }
+
+    db.prepare(`UPDATE voting_payments SET provider_transaction_id=?,provider_qr_url=?,provider_status=?
+      WHERE id=?`).run(
+      gatewayPayment.transaction_id,
+      qrUrl,
+      gatewayPayment.transaction_status || 'pending',
+      paymentId
+    );
+    return res.status(201).json({
+      ok: true,
+      payment_id: paymentId,
+      amount,
+      points,
+      status: 'pending',
+      payment_mode: 'automatic',
+      qr_url: `/api/voting/payments/${paymentId}/qr`
+    });
+  }
+
+  const config = db.prepare('SELECT qris_image_name FROM voting_config WHERE id=1').get();
+  if (!votingImageName(config?.qris_image_name)) return apiError(res, 'Pembelian voucher belum tersedia karena QRIS belum diatur.', 503);
+  const result = db.prepare(`INSERT INTO voting_payments(voter_id,amount,points)
+    VALUES(?,?,?)`).run(req.session.voterId, amount, points);
+  res.status(201).json({
+    ok: true,
+    payment_id: Number(result.lastInsertRowid),
+    amount,
+    points,
+    status: 'pending',
+    payment_mode: 'manual'
+  });
+});
+app.get('/api/voting/payments/:id/qr', requireVoter, async (req, res, next) => {
+  const paymentId = Number(req.params.id);
+  if (!Number.isInteger(paymentId) || paymentId < 1) return apiError(res, 'ID transaksi tidak valid.');
+  const payment = db.prepare(`SELECT provider_qr_url,status FROM voting_payments
+    WHERE id=? AND voter_id=?`).get(paymentId, req.session.voterId);
+  if (!payment || !payment.provider_qr_url) return apiError(res, 'QR pembayaran tidak ditemukan.', 404);
+  if (payment.status !== 'pending') return apiError(res, 'Transaksi tidak lagi menunggu pembayaran.', 409);
+
+  try {
+    const qrUrl = new URL(payment.provider_qr_url);
+    if (!validMidtransQrUrl(qrUrl.toString())) {
+      return apiError(res, 'URL QR pembayaran tidak valid.', 502);
+    }
+    const response = await fetch(qrUrl, {
+      headers: { Authorization: `Basic ${Buffer.from(`${MIDTRANS_SERVER_KEY}:`).toString('base64')}` },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) return apiError(res, 'QRIS tidak dapat dimuat. Coba muat ulang halaman.', 502);
+    const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    const image = Buffer.from(await response.arrayBuffer());
+    if (contentType !== 'image/png' || !image.length || image.length > 1024 * 1024) {
+      return apiError(res, 'Midtrans mengembalikan gambar QR yang tidak valid.', 502);
+    }
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store' });
+    res.send(image);
+  } catch (error) {
+    return next(error);
+  }
+});
+app.get('/api/voting/payments/:id/status', requireVoter, (req, res) => {
+  const paymentId = Number(req.params.id);
+  if (!Number.isInteger(paymentId) || paymentId < 1) return apiError(res, 'ID transaksi tidak valid.');
+  const payment = db.prepare(`SELECT id,status FROM voting_payments
+    WHERE id=? AND voter_id=?`).get(paymentId, req.session.voterId);
+  if (!payment) return apiError(res, 'Transaksi tidak ditemukan.', 404);
+  res.set('Cache-Control', 'no-store');
+  res.json({ status: payment.status });
+});
+app.post('/midtrans/notification', (req, res) => {
+  if (!MIDTRANS_SERVER_KEY) return apiError(res, 'Notifikasi Midtrans belum dikonfigurasi.', 503);
+  const notification = req.body || {};
+  if (!midtransSignatureMatches(notification)) return apiError(res, 'Signature notifikasi tidak valid.', 401);
+  if (notification.payment_type !== 'qris' || notification.currency !== 'IDR') {
+    return apiError(res, 'Metode atau mata uang transaksi tidak valid.', 400);
+  }
+  const payment = db.prepare(`SELECT id,voter_id,amount,points,provider_transaction_id
+    FROM voting_payments WHERE provider_order_id=?`).get(String(notification.order_id || ''));
+  if (!payment) return apiError(res, 'Transaksi tidak ditemukan.', 404);
+  if (!Number.isFinite(Number(notification.gross_amount)) ||
+      Number(notification.gross_amount) !== payment.amount) {
+    return apiError(res, 'Nominal transaksi tidak cocok.', 400);
+  }
+  const result = applyMidtransNotification(payment, notification);
+  if (result.error) return apiError(res, result.error, result.status);
+  res.json(result);
+});
+app.put('/api/voting/payments/:id/proof', requireVoter, express.raw({
+  type: ['image/png', 'image/jpeg', 'image/webp'],
+  limit: '2mb'
+}), async (req, res, next) => {
+  const paymentId = Number(req.params.id);
+  if (!Number.isInteger(paymentId) || paymentId < 1) return apiError(res, 'ID transaksi tidak valid.');
+  const payment = db.prepare(`SELECT id,status,proof_name,provider_order_id FROM voting_payments
+    WHERE id=? AND voter_id=?`).get(paymentId, req.session.voterId);
+  if (!payment) return apiError(res, 'Transaksi tidak ditemukan.', 404);
+  if (payment.provider_order_id) return apiError(res, 'Transaksi QRIS otomatis tidak memerlukan unggah bukti.', 409);
+  if (payment.status !== 'pending') return apiError(res, 'Bukti hanya dapat diunggah untuk transaksi menunggu.', 409);
+  const contentType = req.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (!req.body?.length || !validImageUpload(contentType, req.body)) {
+    return apiError(res, 'Unggah bukti pembayaran PNG, JPG, atau WEBP yang valid.');
+  }
+  const extension = votingImageExtension(contentType);
+  const filename = `${randomUUID()}.${extension}`;
+  try {
+    await fs.promises.writeFile(path.join(VOTING_PROOFS_DIR, filename), req.body, { flag: 'wx' });
+    const result = db.prepare(`UPDATE voting_payments SET proof_name=?
+      WHERE id=? AND voter_id=? AND status='pending'`).run(filename, paymentId, req.session.voterId);
+    if (!result.changes) {
+      await fs.promises.unlink(path.join(VOTING_PROOFS_DIR, filename));
+      return apiError(res, 'Status transaksi berubah. Muat ulang halaman dan coba kembali.', 409);
+    }
+    if (votingImageName(payment.proof_name)) {
+      fs.promises.unlink(path.join(VOTING_PROOFS_DIR, payment.proof_name))
+        .catch(error => console.error('Gagal menghapus bukti pembayaran lama:', error));
+    }
+    res.json({ ok: true, proof_url: `/api/voting/payments/${paymentId}/proof` });
+  } catch (error) {
+    return next(error);
+  }
+});
+app.get('/api/voting/payments/:id/proof', (req, res) => {
+  const paymentId = Number(req.params.id);
+  if (!Number.isInteger(paymentId) || paymentId < 1) return apiError(res, 'ID transaksi tidak valid.');
+  const payment = db.prepare('SELECT voter_id,proof_name FROM voting_payments WHERE id=?').get(paymentId);
+  if (!payment || !votingImageName(payment.proof_name)) return apiError(res, 'Bukti pembayaran tidak ditemukan.', 404);
+  if (req.session.adminId !== undefined && req.session.adminId !== null) {
+    res.set('Cache-Control', 'private, no-store');
+    return res.sendFile(path.join(VOTING_PROOFS_DIR, payment.proof_name));
+  }
+  if (req.session.voterId !== payment.voter_id) return apiError(res, 'Akses bukti pembayaran ditolak.', 403);
+  res.set('Cache-Control', 'private, no-store');
+  res.sendFile(path.join(VOTING_PROOFS_DIR, payment.proof_name));
+});
+app.post('/api/voting/votes', requireVoter, votingVoteLimiter, (req, res) => {
+  const voterId = req.session.voterId;
+  const eventId = Number(req.body?.event_id);
+  const playerId = Number(req.body?.player_id);
+  const voteCount = Number(req.body?.vote_count ?? 1);
+  const category = validEventCategory(eventId, req.body?.event_category);
+  if (!category || !Number.isInteger(playerId) || playerId < 1) return apiError(res, 'Pemain atau kategori voting tidak valid.');
+  if (!Number.isSafeInteger(voteCount) || voteCount < 1) return apiError(res, 'Jumlah vote harus berupa bilangan bulat minimal 1.');
+  const submitVote = db.transaction(() => {
+    const control = db.prepare(`SELECT is_open FROM voting_categories
+      WHERE event_id=? AND event_category=?`).get(eventId, category);
+    if (!control?.is_open) throw Object.assign(new Error('Voting untuk kategori ini sedang ditutup.'), { votingStatus: 409 });
+    const player = db.prepare(`SELECT p.id,p.player_name,p.jersey_number,t.team_name
+      FROM event_teams t
+      JOIN team_roster_submissions s ON s.event_team_id=t.id AND s.status='approved'
+        AND s.id=(SELECT MAX(latest.id) FROM team_roster_submissions latest
+          WHERE latest.event_team_id=t.id AND latest.status='approved')
+      JOIN team_roster_players p ON p.submission_id=s.id
+      WHERE t.event_id=? AND t.event_category=? AND p.id=?`).get(eventId, category, playerId);
+    if (!player) throw Object.assign(new Error('Pemain tidak terdaftar pada kategori event ini.'), { votingStatus: 404 });
+    const balance = getVoterBalance(voterId);
+    if (balance < voteCount) throw Object.assign(new Error('Saldo poin tidak cukup untuk jumlah vote yang dipilih.'), { votingStatus: 409 });
+    const insertVote = db.prepare(`INSERT INTO voting_votes
+      (voter_id,event_id,event_category,player_id,player_name,player_number,team_name)
+      VALUES(?,?,?,?,?,?,?)`);
+    let firstVoteId = null;
+    for (let count = 0; count < voteCount; count++) {
+      const vote = insertVote.run(voterId, eventId, category, player.id, player.player_name, player.jersey_number, player.team_name);
+      if (firstVoteId === null) firstVoteId = Number(vote.lastInsertRowid);
+    }
+    db.prepare(`INSERT INTO voting_wallet_transactions(voter_id,delta_points,vote_id,description)
+      VALUES(?,?,?,?)`).run(
+      voterId,
+      -voteCount,
+      firstVoteId,
+      voteCount === 1 ? 'Vote pemain' : `Vote pemain (${voteCount} suara)`
+    );
+    return { vote_id: firstVoteId, vote_count: voteCount, balance: balance - voteCount };
+  }).immediate;
+  try {
+    res.json({ ok: true, ...submitVote() });
+  } catch (error) {
+    if (error.votingStatus) return apiError(res, error.message, error.votingStatus);
+    throw error;
+  }
+});
+
+app.get('/api/public/teams', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const teams = db.prepare(`SELECT id,team_name,team_type,logo_name FROM team_accounts ORDER BY team_name COLLATE NOCASE`).all();
+  const players = db.prepare(`SELECT id,team_account_id,player_name AS name,jersey_number AS number,
+    position,birth_place,birth_date,photo_name,verified FROM team_account_players ORDER BY jersey_number,id`).all();
+  const staff = db.prepare(`SELECT id,team_account_id,staff_name AS name,role,position,photo_name
+    FROM team_account_staff ORDER BY role,id`).all();
+  const eventIdsByTeam = new Map();
+  const eventIdsByAccount = new Map();
+  for (const entry of db.prepare('SELECT team_name,event_id,team_account_id FROM event_teams').all()) {
+    const name = normalizeTeamName(entry.team_name);
+    if (!eventIdsByTeam.has(name)) eventIdsByTeam.set(name, new Set());
+    eventIdsByTeam.get(name).add(entry.event_id);
+    if (entry.team_account_id !== null) {
+      if (!eventIdsByAccount.has(entry.team_account_id)) eventIdsByAccount.set(entry.team_account_id, new Set());
+      eventIdsByAccount.get(entry.team_account_id).add(entry.event_id);
+    }
+  }
+  const playersByTeam = new Map();
+  const staffByTeam = new Map();
+  for (const player of players) {
+    if (!playersByTeam.has(player.team_account_id)) playersByTeam.set(player.team_account_id, []);
+    const { team_account_id, ...member } = player;
+    playersByTeam.get(team_account_id).push({
+      ...member,
+      age: calculatePlayerAge(player.birth_date)
+    });
+  }
+  for (const member of staff) {
+    if (!staffByTeam.has(member.team_account_id)) staffByTeam.set(member.team_account_id, []);
+    const { team_account_id, ...profile } = member;
+    staffByTeam.get(team_account_id).push(profile);
+  }
+  res.json(teams.map(team => ({
+    ...team,
+    players: playersByTeam.get(team.id) || [],
+    staff: staffByTeam.get(team.id) || [],
+    event_count: new Set([
+      ...(eventIdsByTeam.get(normalizeTeamName(team.team_name)) || []),
+      ...(eventIdsByAccount.get(team.id) || [])
+    ]).size
+  })));
+});
+app.post('/api/team/register', loginLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  return apiError(res, 'Pembuatan akun hanya dapat dilakukan oleh admin.', 403);
+});
+app.post('/api/team/login', loginLimiter, (req, res, next) => {
+  const username = String(req.body?.username ?? '').trim();
+  const password = String(req.body?.password ?? '');
+  const team = db.prepare(`SELECT id,username,password_hash,auth_version FROM team_accounts
+    WHERE username=?`).get(username);
+  if (!team || !bcrypt.compareSync(password, team.password_hash)) {
+    return apiError(res, 'Username atau password salah.', 401);
+  }
+  req.session.regenerate(error => {
+    if (error) return next(error);
+    req.session.teamAccountId = team.id;
+    req.session.teamAuthVersion = team.auth_version;
+    req.session.teamUsername = team.username;
+    req.session.save(saveError => {
+      if (saveError) return next(saveError);
+      res.json({ ok: true, username: team.username });
+    });
+  });
+});
+app.get('/api/team/me', requireTeam, (req, res) => {
+  const team = db.prepare('SELECT id,username,team_name,team_type,logo_name,created_at FROM team_accounts WHERE id=?')
+    .get(req.session.teamAccountId);
+  if (!team) return apiError(res, 'Akun tim tidak ditemukan.', 404);
+  const players = db.prepare(`SELECT id,player_name AS name,jersey_number AS number,position,
+    birth_place,birth_date,nik,photo_name,verified,verified_at
+    FROM team_account_players WHERE team_account_id=? ORDER BY jersey_number,id`).all(team.id);
+  const staff = db.prepare(`SELECT id,staff_name AS name,role,position,photo_name
+    FROM team_account_staff WHERE team_account_id=? ORDER BY role,id`).all(team.id);
+  const teamName = normalizeTeamName(team.team_name);
+  const eventCount = new Set(db.prepare('SELECT team_name,event_id,team_account_id FROM event_teams').all()
+    .filter(entry => entry.team_account_id === team.id || normalizeTeamName(entry.team_name) === teamName)
+    .map(entry => entry.event_id)).size;
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    ...team,
+    players: players.map(player => ({ ...player, age: calculatePlayerAge(player.birth_date) })),
+    staff,
+    event_count: eventCount
+  });
+});
+app.get('/api/team/open-events', requireTeam, (req, res) => {
+  const team = db.prepare('SELECT id,team_name FROM team_accounts WHERE id=?').get(req.session.teamAccountId);
+  if (!team) return apiError(res, 'Akun tim tidak ditemukan.', 404);
+  const registeredEvents = new Map();
+  for (const entry of db.prepare(`SELECT event_id,team_name,team_account_id,'approved' AS status FROM event_teams
+    UNION ALL SELECT event_id,team_name,team_account_id,status FROM participant_registrations
+      WHERE status IN ('pending','approved')`).all()) {
+    if (entry.team_account_id === team.id || normalizeTeamName(entry.team_name) === normalizeTeamName(team.team_name)) {
+      registeredEvents.set(entry.event_id, entry.status);
+    }
+  }
+  const events = db.prepare(`SELECT id,title,start_date,end_date,location,status,categories,category_birth_year_minimums,max_players_per_team
+    FROM events WHERE status='Pendaftaran Dibuka' ORDER BY start_date,id`).all();
+  res.set('Cache-Control', 'no-store');
+  res.json(events.map(event => ({
+    ...event,
+    categories: parseCategories(event.categories),
+    category_birth_year_minimums: parseCategoryBirthYearMinimums(event.category_birth_year_minimums),
+    already_registered: registeredEvents.has(event.id),
+    registration_status: registeredEvents.get(event.id) || null
+  })));
+});
+app.post('/api/team/event-registrations', requireTeam, (req, res) => {
+  const teamId = Number(req.session.teamAccountId);
+  const team = db.prepare('SELECT id,team_name,logo_name FROM team_accounts WHERE id=?').get(teamId);
+  if (!team) return apiError(res, 'Akun tim tidak ditemukan.', 404);
+  if (!team.logo_name) return apiError(res, 'Unggah logo tim di profil sebelum mendaftar turnamen.');
+
+  const eventId = Number(req.body?.event_id);
+  if (!Number.isInteger(eventId) || eventId < 1) return apiError(res, 'Pilih turnamen yang pendaftarannya dibuka.');
+  const event = db.prepare(`SELECT id,title,status,categories,category_birth_year_minimums,max_players_per_team
+    FROM events WHERE id=?`).get(eventId);
+  if (!event) return apiError(res, 'Turnamen tidak ditemukan.', 404);
+  if (event.status !== 'Pendaftaran Dibuka') {
+    return apiError(res, 'Pendaftaran turnamen ini sudah ditutup.', 409);
+  }
+  const eventCategory = validEventCategory(eventId, req.body?.event_category);
+  if (!eventCategory) return apiError(res, 'Pilih kategori turnamen yang valid.');
+
+  const parseIds = (value, limit) => {
+    if (!Array.isArray(value) || value.length < 1 || value.length > limit) return null;
+    const ids = value.map(Number);
+    return ids.every(id => Number.isInteger(id) && id > 0) && new Set(ids).size === ids.length ? ids : null;
+  };
+  const playerIds = parseIds(req.body?.player_ids, event.max_players_per_team);
+  const staffIds = parseIds(req.body?.staff_ids, 10);
+  if (!playerIds) return apiError(res, `Pilih 1–${event.max_players_per_team} pemain yang akan didaftarkan.`);
+  if (!staffIds) return apiError(res, 'Pilih 1–10 pelatih/ofisial yang akan didaftarkan.');
+
+  const players = db.prepare(`SELECT id,player_name,jersey_number,position,birth_place,birth_date,photo_name
+    FROM team_account_players WHERE team_account_id=? AND id IN (${playerIds.map(() => '?').join(',')})`)
+    .all(teamId, ...playerIds)
+    .sort((first, second) => playerIds.indexOf(first.id) - playerIds.indexOf(second.id));
+  if (players.length !== playerIds.length) return apiError(res, 'Ada pemain yang tidak ditemukan di profil tim.');
+  const staff = db.prepare(`SELECT id,staff_name,role,position,photo_name
+    FROM team_account_staff WHERE team_account_id=? AND id IN (${staffIds.map(() => '?').join(',')})`)
+    .all(teamId, ...staffIds)
+    .sort((first, second) => staffIds.indexOf(first.id) - staffIds.indexOf(second.id));
+  if (staff.length !== staffIds.length) return apiError(res, 'Ada staf yang tidak ditemukan di profil tim.');
+  if (!staff.some(member => member.role === 'Pelatih') || !staff.some(member => member.role === 'Ofisial')) {
+    return apiError(res, 'Pilih minimal satu pelatih dan satu ofisial.');
+  }
+
+  const minBirthYear = parseCategoryBirthYearMinimums(event.category_birth_year_minimums)[eventCategory];
+  if (Number.isInteger(minBirthYear)) {
+    const ineligiblePlayers = players.filter(player =>
+      !validBirthDate(player.birth_date) || Number(player.birth_date.slice(0, 4)) < minBirthYear
+    );
+    if (ineligiblePlayers.length) {
+      return apiError(res, `Pemain berikut tidak memenuhi batas tahun lahir minimal ${minBirthYear}: ${
+        ineligiblePlayers.map(player => player.player_name).join(', ')
+      }.`, 409);
+    }
+  }
+
+  const existingTeams = db.prepare(`SELECT team_name,team_account_id FROM event_teams WHERE event_id=?`).all(eventId);
+  const pendingRegistrations = db.prepare(`SELECT team_name,team_account_id FROM participant_registrations
+    WHERE event_id=? AND status IN ('pending','approved')`).all(eventId);
+  if ([...existingTeams, ...pendingRegistrations].some(entry =>
+    entry.team_account_id === teamId || normalizeTeamName(entry.team_name) === normalizeTeamName(team.team_name)
+  )) return apiError(res, 'Tim ini sudah terdaftar pada turnamen tersebut.', 409);
+  const currentCount = existingTeams.length +
+    db.prepare(`SELECT COUNT(*) AS count FROM participant_registrations
+      WHERE event_id=? AND status='pending'`).get(eventId).count;
+  if (currentCount >= 200) return apiError(res, 'Pendaftaran turnamen ini sudah mencapai batas 200 tim.', 409);
+
+  const registerTeam = db.transaction(() => {
+    const registration = db.prepare(`INSERT INTO participant_registrations(
+      event_id,team_account_id,team_name,logo_name,event_category,roster_required
+    ) VALUES(?,?,?,?,?,1)`).run(eventId, teamId, team.team_name, team.logo_name, eventCategory);
+    const registrationId = Number(registration.lastInsertRowid);
+    const playersForReview = players.map(player => ({
+      name: player.player_name,
+      number: player.jersey_number,
+      position: player.position,
+      birth_place: player.birth_place,
+      birth_date: player.birth_date,
+      birth_info: combinedBirthInfo('', player.birth_place, player.birth_date),
+      photo: player.photo_name
+    }));
+    const staffForReview = staff.map(member => ({
+      name: member.staff_name,
+      role: member.role,
+      position: member.position,
+      photo: member.photo_name
+    }));
+    db.prepare(`INSERT INTO participant_roster_intakes(registration_id,players_json,staff_json)
+      VALUES(?,?,?)`).run(registrationId, JSON.stringify(playersForReview), JSON.stringify(staffForReview));
+    return registrationId;
+  });
+  try {
+    const registrationId = registerTeam();
+    res.status(202).json({
+      ok: true,
+      registration_id: registrationId,
+      status: 'pending',
+      event_title: event.title,
+      event_category: eventCategory,
+      team_name: team.team_name,
+      message: 'Pendaftaran terkirim dan menunggu persetujuan admin.'
+    });
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return apiError(res, 'Tim ini sudah terdaftar pada turnamen tersebut.', 409);
+    }
+    throw error;
+  }
+});
+function passwordResetDelivery() {
+  const host = cleanText(process.env.SMTP_HOST, 250);
+  const port = Number(process.env.SMTP_PORT || 587);
+  const user = cleanText(process.env.SMTP_USER, 254);
+  const password = String(process.env.SMTP_PASSWORD || '');
+  const from = cleanText(process.env.MAIL_FROM, 254);
+  let baseUrl;
+  try {
+    const parsed = new URL(process.env.APP_BASE_URL || '');
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+    baseUrl = parsed.origin;
+  } catch {
+    return null;
+  }
+  if (!host || !user || !password || !from || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return {
+    baseUrl,
+    transporter: nodemailer.createTransport({
+      host,
+      port,
+      secure: process.env.SMTP_SECURE === 'true' || port === 465,
+      auth: { user, pass: password },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000
+    }),
+    from
+  };
+}
+app.post('/api/team/forgot-password', (req, res) => {
+  return apiError(res, 'Hubungi admin untuk mereset password akun tim.', 410);
+});
+app.post('/api/team/reset-password', (req, res) => {
+  return apiError(res, 'Hubungi admin untuk mereset password akun tim.', 410);
+});
+app.put('/api/team/profile', requireTeam, (req, res) => {
+  const rawTeamName = String(req.body?.team_name ?? '').trim();
+  if (!validTeamAccountName(rawTeamName)) return apiError(res, 'Nama tim hanya boleh berisi huruf dan spasi, maksimal 100 karakter.');
+  const teamName = capitalizeWords(rawTeamName, 100);
+  const rawTeamType = req.body?.team_type;
+  const teamType = rawTeamType === 'Klub' ? 'Club'
+    : rawTeamType === 'Sekolah' ? 'Student'
+    : rawTeamType;
+  if (teamType !== undefined && !['Club', 'Student'].includes(teamType)) {
+    return apiError(res, 'Pilih jenis tim Club atau Student.');
+  }
+  try {
+    const result = teamType === undefined
+      ? db.prepare('UPDATE team_accounts SET team_name=? WHERE id=?').run(teamName, req.session.teamAccountId)
+      : db.prepare('UPDATE team_accounts SET team_name=?,team_type=? WHERE id=?')
+        .run(teamName, teamType, req.session.teamAccountId);
+    if (!result.changes) return apiError(res, 'Akun tim tidak ditemukan.', 404);
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') return apiError(res, 'Nama tim sudah digunakan.', 409);
+    throw error;
+  }
+  res.json({ ok: true, team_name: teamName, team_type: teamType });
+});
+app.put('/api/team/email', requireTeam, (req, res) => {
+  return apiError(res, 'Akun tim menggunakan username saja. Hubungi admin jika ingin mengubah akses akun.', 410);
+});
+app.put('/api/team/username', requireTeam, (req, res) => {
+  const username = String(req.body?.username ?? '').trim();
+  const currentPassword = String(req.body?.current_password ?? '');
+  if (!validTeamUsername(username)) {
+    return apiError(res, 'Username harus 3–254 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, @, +, atau -.');
+  }
+  const team = db.prepare('SELECT password_hash FROM team_accounts WHERE id=?')
+    .get(req.session.teamAccountId);
+  if (!team || !bcrypt.compareSync(currentPassword, team.password_hash)) {
+    return apiError(res, 'Password saat ini salah.', 401);
+  }
+  try {
+    const result = db.prepare('UPDATE team_accounts SET username=? WHERE id=?')
+      .run(username, req.session.teamAccountId);
+    if (!result.changes) return apiError(res, 'Akun tim tidak ditemukan.', 404);
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') return apiError(res, 'Username sudah digunakan akun lain.', 409);
+    throw error;
+  }
+  req.session.teamUsername = username;
+  res.json({ ok: true, username });
+});
+app.post('/api/team/change-password', requireTeam, (req, res, next) => {
+  const currentPassword = String(req.body?.current_password ?? '');
+  const newPassword = String(req.body?.new_password ?? '');
+  if (newPassword.length < 12 || newPassword.length > 200) {
+    return apiError(res, 'Password baru harus 12–200 karakter.');
+  }
+  const team = db.prepare('SELECT password_hash,auth_version FROM team_accounts WHERE id=?')
+    .get(req.session.teamAccountId);
+  if (!team || !bcrypt.compareSync(currentPassword, team.password_hash)) {
+    return apiError(res, 'Password saat ini salah.', 401);
+  }
+  const nextVersion = team.auth_version + 1;
+  db.transaction(() => {
+    db.prepare(`UPDATE team_accounts SET password_hash=?,auth_version=?
+      WHERE id=? AND auth_version=?`).run(
+      bcrypt.hashSync(newPassword, 12), nextVersion, req.session.teamAccountId, team.auth_version
+    );
+    db.prepare('DELETE FROM team_password_resets WHERE team_account_id=?')
+      .run(req.session.teamAccountId);
+  })();
+  req.session.teamAuthVersion = nextVersion;
+  req.session.save(error => {
+    if (error) return next(error);
+    res.json({ ok: true, message: 'Password berhasil diperbarui. Sesi pada perangkat lain telah dikeluarkan.' });
+  });
+});
+app.put('/api/team/logo', requireTeam, rosterPhotoLimiter, express.raw({
+  type: ['image/png', 'image/jpeg', 'image/webp'],
+  limit: '1mb'
+}), async (req, res, next) => {
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) return apiError(res, 'Pilih logo tim PNG, JPG, atau WEBP.');
+  const image = logoContentTypes.get(req.get('content-type'));
+  if (!image || !image.signature(req.body)) return apiError(res, 'File logo tidak valid. Gunakan PNG, JPG, atau WEBP.');
+  const filename = `${randomUUID()}.${image.extension}`;
+  let previous;
+  try {
+    await fs.promises.writeFile(path.join(TEAM_LOGOS_DIR, filename), req.body, { flag: 'wx' });
+    previous = db.prepare('SELECT logo_name FROM team_accounts WHERE id=?').get(req.session.teamAccountId);
+    if (!previous) {
+      await removeStoredLogo(filename);
+      return apiError(res, 'Akun tim tidak ditemukan.', 404);
+    }
+    db.prepare('UPDATE team_accounts SET logo_name=? WHERE id=?').run(filename, req.session.teamAccountId);
+  } catch (error) {
+    try { await removeStoredLogo(filename); }
+    catch (cleanupError) { console.error('Gagal membersihkan logo akun tim yang tidak tersimpan:', cleanupError); }
+    return next(error);
+  }
+  if (previous.logo_name) {
+    try { await removeLogoIfUnused(previous.logo_name); }
+    catch (error) { console.error('Gagal membersihkan logo akun tim sebelumnya:', error); }
+  }
+  res.json({ ok: true, logo_name: filename });
+});
+app.post('/api/team/players', requireTeam, (req, res) => {
+  const teamId = req.session.teamAccountId;
+  const name = capitalizeWords(req.body?.name, 100);
+  const position = capitalizeWords(req.body?.position, 60);
+  const birthPlace = cleanText(req.body?.birth_place, 100);
+  const birthDate = String(req.body?.birth_date ?? '');
+  const nik = String(req.body?.nik ?? '').trim();
+  const number = Number(req.body?.number);
+  if (!name || !position || !birthPlace || !validBirthDate(birthDate) ||
+      !/^\d{16}$/.test(nik) || req.body?.number === '' ||
+      !Number.isInteger(number) || number < 0 || number > 9999) {
+    return apiError(res, 'Lengkapi nama, nomor, posisi, tempat/tanggal lahir, dan NIK 16 digit yang valid.');
+  }
+  if (db.prepare('SELECT COUNT(*) AS count FROM team_account_players WHERE team_account_id=?').get(teamId).count >= MAX_TEAM_PLAYERS) {
+    return apiError(res, `Maksimal ${MAX_TEAM_PLAYERS} pemain untuk satu tim.`, 409);
+  }
+  try {
+    const result = db.prepare(`INSERT INTO team_account_players(
+      team_account_id,player_name,jersey_number,position,birth_place,birth_date,nik
+    ) VALUES(?,?,?,?,?,?,?)`).run(teamId, name, number, position, birthPlace, birthDate, nik);
+    res.status(201).json({
+      id: Number(result.lastInsertRowid), name, number, position,
+      birth_place: birthPlace, birth_date: birthDate, nik,
+      photo_name: null, verified: 0, verified_at: null
+    });
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') return apiError(res, 'Nomor punggung sudah digunakan pemain lain.', 409);
+    throw error;
+  }
+});
+app.put('/api/team/players/:id', requireTeam, (req, res) => {
+  const id = Number(req.params.id);
+  const teamId = req.session.teamAccountId;
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pemain tidak valid.');
+  const name = capitalizeWords(req.body?.name, 100);
+  const position = capitalizeWords(req.body?.position, 60);
+  const birthPlace = cleanText(req.body?.birth_place, 100);
+  const birthDate = String(req.body?.birth_date ?? '');
+  const nik = String(req.body?.nik ?? '').trim();
+  const number = Number(req.body?.number);
+  if (!name || !position || !birthPlace || !validBirthDate(birthDate) ||
+      !/^\d{16}$/.test(nik) || req.body?.number === '' ||
+      !Number.isInteger(number) || number < 0 || number > 9999) {
+    return apiError(res, 'Lengkapi nama, nomor, posisi, tempat/tanggal lahir, dan NIK 16 digit yang valid.');
+  }
+  const player = db.prepare(`SELECT photo_name,verified FROM team_account_players
+    WHERE id=? AND team_account_id=?`).get(id, teamId);
+  if (!player) return apiError(res, 'Pemain tidak ditemukan.', 404);
+  if (player.verified) return apiError(res, 'Pemain sudah terverifikasi admin dan tidak dapat diubah.', 409);
+  try {
+    const update = db.prepare(`UPDATE team_account_players SET player_name=?,jersey_number=?,position=?,
+      birth_place=?,birth_date=?,nik=?,verified=0,verified_at=NULL,verified_by_admin_id=NULL
+      WHERE id=? AND team_account_id=? AND verified=0`)
+      .run(name, number, position, birthPlace, birthDate, nik, id, teamId);
+    if (!update.changes) return apiError(res, 'Pemain sudah terverifikasi admin dan tidak dapat diubah.', 409);
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') return apiError(res, 'Nomor punggung sudah digunakan pemain lain.', 409);
+    throw error;
+  }
+  res.json({
+    id, name, number, position, birth_place: birthPlace, birth_date: birthDate,
+    nik, photo_name: player.photo_name, verified: 0, verified_at: null
+  });
+});
+app.get('/api/team/players/:id/photo', requireTeam, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pemain tidak valid.');
+  const player = db.prepare('SELECT photo_name FROM team_account_players WHERE id=? AND team_account_id=?')
+    .get(id, req.session.teamAccountId);
+  if (!player || !storedLogoName(player.photo_name)) return apiError(res, 'Foto pemain tidak ditemukan.', 404);
+  res.set('Cache-Control', 'private, no-store');
+  res.sendFile(path.join(TEAM_LOGOS_DIR, player.photo_name));
+});
+app.put('/api/team/players/:id/photo', requireTeam, rosterPhotoLimiter, express.raw({
+  type: ['image/png', 'image/jpeg', 'image/webp'],
+  limit: '2mb'
+}), async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pemain tidak valid.');
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) return apiError(res, 'Pilih foto pemain PNG, JPG, atau WEBP.');
+  const image = logoContentTypes.get(req.get('content-type'));
+  if (!image || !image.signature(req.body)) return apiError(res, 'File foto tidak valid. Gunakan PNG, JPG, atau WEBP.');
+  const player = db.prepare('SELECT photo_name,verified FROM team_account_players WHERE id=? AND team_account_id=?')
+    .get(id, req.session.teamAccountId);
+  if (!player) return apiError(res, 'Pemain tidak ditemukan.', 404);
+  if (player.verified) return apiError(res, 'Pemain sudah terverifikasi admin dan tidak dapat diubah.', 409);
+  const filename = `${randomUUID()}.${image.extension}`;
+  try {
+    await fs.promises.writeFile(path.join(TEAM_LOGOS_DIR, filename), req.body, { flag: 'wx' });
+    const update = db.prepare('UPDATE team_account_players SET photo_name=? WHERE id=? AND team_account_id=? AND verified=0')
+      .run(filename, id, req.session.teamAccountId);
+    if (!update.changes) {
+      await removeStoredLogo(filename);
+      return apiError(res, 'Pemain sudah terverifikasi admin dan tidak dapat diubah.', 409);
+    }
+  } catch (error) {
+    try { await removeStoredLogo(filename); }
+    catch (cleanupError) { console.error('Gagal membersihkan foto pemain yang tidak tersimpan:', cleanupError); }
+    return next(error);
+  }
+  if (player.photo_name) await removeLogoIfUnused(player.photo_name);
+  res.json({ ok: true, photo_name: filename });
+});
+app.delete('/api/team/players/:id', requireTeam, async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pemain tidak valid.');
+  const player = db.prepare('SELECT photo_name FROM team_account_players WHERE id=? AND team_account_id=?')
+    .get(id, req.session.teamAccountId);
+  if (!player) return apiError(res, 'Pemain tidak ditemukan.', 404);
+  db.prepare('DELETE FROM team_account_players WHERE id=? AND team_account_id=?')
+    .run(id, req.session.teamAccountId);
+  if (player.photo_name) {
+    try { await removeLogoIfUnused(player.photo_name); }
+    catch (error) { return next(error); }
+  }
+  res.json({ ok: true });
+});
+app.post('/api/team/staff', requireTeam, (req, res) => {
+  const teamId = req.session.teamAccountId;
+  const name = capitalizeWords(req.body?.name, 100);
+  const position = capitalizeWords(req.body?.position, 60);
+  const roleValue = cleanText(req.body?.role, 20).toLocaleLowerCase('id-ID');
+  const role = roleValue === 'pelatih' ? 'Pelatih' : roleValue === 'ofisial' ? 'Ofisial' : '';
+  if (!name || !position || !role) return apiError(res, 'Nama, peran, dan jabatan staf wajib diisi.');
+  if (db.prepare('SELECT COUNT(*) AS count FROM team_account_staff WHERE team_account_id=?').get(teamId).count >= 10) {
+    return apiError(res, 'Maksimal 10 staf untuk satu tim.', 409);
+  }
+  const result = db.prepare(`INSERT INTO team_account_staff(team_account_id,staff_name,role,position)
+    VALUES(?,?,?,?)`).run(teamId, name, role, position);
+  const id = Number(result.lastInsertRowid);
+  const syncResult = syncIflPassMembers();
+  const member = db.prepare(`SELECT id FROM ifl_members WHERE source_type='team_staff' AND source_id=?`)
+    .get(id);
+  const participantAccount = member ? syncResult.newAccounts[member.id] : null;
+  res.status(201).json({
+    id, name, role, position, photo_name: null,
+    ...(participantAccount ? { participant_account: {
+      username: participantAccount.username, password: participantAccount.password
+    } } : {})
+  });
+});
+app.put('/api/team/staff/:id', requireTeam, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID staf tidak valid.');
+  const existing = db.prepare('SELECT id FROM team_account_staff WHERE id=? AND team_account_id=?')
+    .get(id, req.session.teamAccountId);
+  if (!existing) return apiError(res, 'Staf tidak ditemukan.', 404);
+  const name = capitalizeWords(req.body?.name, 100);
+  const position = capitalizeWords(req.body?.position, 60);
+  const roleValue = cleanText(req.body?.role, 20).toLocaleLowerCase('id-ID');
+  const role = roleValue === 'pelatih' ? 'Pelatih' : roleValue === 'ofisial' ? 'Ofisial' : '';
+  if (!name || !position || !role) return apiError(res, 'Nama, peran, dan jabatan staf wajib diisi.');
+  db.prepare(`UPDATE team_account_staff SET staff_name=?,role=?,position=?
+    WHERE id=? AND team_account_id=?`)
+    .run(name, role, position, id, req.session.teamAccountId);
+  const member = db.prepare('SELECT photo_name FROM team_account_staff WHERE id=? AND team_account_id=?')
+    .get(id, req.session.teamAccountId);
+  res.json({ id, name, role, position, photo_name: member?.photo_name || null });
+});
+app.put('/api/team/staff/:id/photo', requireTeam, rosterPhotoLimiter, express.raw({
+  type: ['image/png', 'image/jpeg', 'image/webp'],
+  limit: '2mb'
+}), async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID staf tidak valid.');
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) return apiError(res, 'Pilih foto staf PNG, JPG, atau WEBP.');
+  const image = logoContentTypes.get(req.get('content-type'));
+  if (!image || !image.signature(req.body)) return apiError(res, 'File foto tidak valid. Gunakan PNG, JPG, atau WEBP.');
+  const member = db.prepare('SELECT photo_name FROM team_account_staff WHERE id=? AND team_account_id=?')
+    .get(id, req.session.teamAccountId);
+  if (!member) return apiError(res, 'Staf tidak ditemukan.', 404);
+  const filename = `${randomUUID()}.${image.extension}`;
+  try {
+    await fs.promises.writeFile(path.join(TEAM_LOGOS_DIR, filename), req.body, { flag: 'wx' });
+    const update = db.prepare('UPDATE team_account_staff SET photo_name=? WHERE id=? AND team_account_id=?')
+      .run(filename, id, req.session.teamAccountId);
+    if (!update.changes) {
+      await removeStoredLogo(filename);
+      return apiError(res, 'Staf tidak ditemukan.', 404);
+    }
+  } catch (error) {
+    try { await removeStoredLogo(filename); } catch (cleanupError) {
+      console.error('Gagal membersihkan foto staf yang tidak tersimpan:', cleanupError);
+    }
+    return next(error);
+  }
+  if (member.photo_name) await removeLogoIfUnused(member.photo_name);
+  res.json({ ok: true, photo_name: filename });
+});
+app.delete('/api/team/staff/:id', requireTeam, async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID staf tidak valid.');
+  const member = db.prepare('SELECT photo_name FROM team_account_staff WHERE id=? AND team_account_id=?')
+    .get(id, req.session.teamAccountId);
+  if (!member) return apiError(res, 'Staf tidak ditemukan.', 404);
+  const result = db.prepare('DELETE FROM team_account_staff WHERE id=? AND team_account_id=?')
+    .run(id, req.session.teamAccountId);
+  if (!result.changes) return apiError(res, 'Staf tidak ditemukan.', 404);
+  if (member.photo_name) {
+    try { await removeLogoIfUnused(member.photo_name); } catch (error) { return next(error); }
+  }
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/team-players', requireAdmin, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const players = db.prepare(`SELECT p.id,p.team_account_id,p.player_name AS name,
+    p.jersey_number AS number,p.position,p.birth_place,p.birth_date,p.nik,p.photo_name,
+    p.verified,p.verified_at,p.created_at,t.team_name,t.team_type
+    FROM team_account_players p JOIN team_accounts t ON t.id=p.team_account_id
+    ORDER BY p.verified ASC,t.team_name COLLATE NOCASE,p.jersey_number,p.id`).all();
+  res.json(players);
+});
+app.get('/api/admin/teams', requireAdmin, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const teams = db.prepare(`SELECT id,team_name,team_type,logo_name,username,created_at
+    FROM team_accounts ORDER BY team_name COLLATE NOCASE`).all();
+  const players = db.prepare(`SELECT id,team_account_id,player_name AS name,jersey_number AS number,
+    position,birth_place,birth_date,nik,photo_name,verified,verified_at,created_at
+    FROM team_account_players ORDER BY jersey_number,id`).all();
+  const staff = db.prepare(`SELECT id,team_account_id,staff_name AS name,role,position,photo_name,created_at
+    FROM team_account_staff ORDER BY role,id`).all();
+  res.json({
+    teams: teams.map(team => ({
+      ...team,
+      players: players.filter(player => player.team_account_id === team.id),
+      staff: staff.filter(member => member.team_account_id === team.id)
+    }))
+  });
+});
+app.post('/api/admin/teams', requireAdmin, (req, res) => {
+  const rawTeamName = String(req.body?.team_name ?? '').trim();
+  const teamName = capitalizeWords(rawTeamName, 100);
+  const username = String(req.body?.username ?? '').trim();
+  const password = String(req.body?.password ?? '');
+  if (!validTeamAccountName(rawTeamName)) {
+    return apiError(res, 'Nama tim hanya boleh berisi huruf dan spasi, maksimal 100 karakter.');
+  }
+  if (!validTeamUsername(username)) {
+    return apiError(res, 'Username harus 3–254 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, @, +, atau -.');
+  }
+  if (password.length < 12 || password.length > 200) {
+    return apiError(res, 'Password awal harus terdiri dari 12–200 karakter.');
+  }
+  try {
+    const result = db.prepare(`INSERT INTO team_accounts(username,password_hash,team_name)
+      VALUES(?,?,?)`).run(username, bcrypt.hashSync(password, 12), teamName);
+    res.status(201).json({
+      ok: true,
+      team: { id: Number(result.lastInsertRowid), team_name: teamName, username }
+    });
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return apiError(res, 'Nama tim atau username sudah digunakan.', 409);
+    }
+    throw error;
+  }
+});
+app.post('/api/admin/teams/:id/reset-password', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const password = String(req.body?.password ?? '');
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID akun tidak valid.');
+  if (password.length < 12 || password.length > 200) {
+    return apiError(res, 'Password baru harus terdiri dari 12–200 karakter.');
+  }
+  const result = db.transaction(() => {
+    const update = db.prepare(`UPDATE team_accounts
+      SET password_hash=?,auth_version=auth_version+1 WHERE id=?`)
+      .run(bcrypt.hashSync(password, 12), id);
+    if (!update.changes) return false;
+    db.prepare('DELETE FROM team_password_resets WHERE team_account_id=?').run(id);
+    return true;
+  })();
+  if (!result) return apiError(res, 'Akun tim tidak ditemukan.', 404);
+  res.json({ ok: true, message: 'Password akun berhasil direset. Sesi tim yang sedang aktif telah dikeluarkan.' });
+});
+app.put('/api/admin/teams/:id/username', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const username = String(req.body?.username ?? '').trim();
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID akun tidak valid.');
+  if (!validTeamUsername(username)) {
+    return apiError(res, 'Username harus 3–254 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, @, +, atau -.');
+  }
+  try {
+    const result = db.prepare('UPDATE team_accounts SET username=? WHERE id=?').run(username, id);
+    if (!result.changes) return apiError(res, 'Akun tim tidak ditemukan.', 404);
+    res.json({ ok: true, id, username });
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') return apiError(res, 'Username sudah digunakan akun lain.', 409);
+    throw error;
+  }
+});
+app.get('/api/admin/team-players/:id/photo', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pemain tidak valid.');
+  const player = db.prepare('SELECT photo_name FROM team_account_players WHERE id=?').get(id);
+  if (!player || !storedLogoName(player.photo_name)) return apiError(res, 'Foto pemain tidak ditemukan.', 404);
+  res.set('Cache-Control', 'private, no-store');
+  res.sendFile(path.join(TEAM_LOGOS_DIR, player.photo_name));
+});
+app.put('/api/admin/team-players/:id/verification', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const verified = req.body?.verified;
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pemain tidak valid.');
+  if (typeof verified !== 'boolean') return apiError(res, 'Status verifikasi tidak valid.');
+  const player = db.prepare(`SELECT player_name,position,birth_place,birth_date,nik,photo_name
+    FROM team_account_players WHERE id=?`).get(id);
+  if (!player) return apiError(res, 'Pemain tidak ditemukan.', 404);
+  if (verified && (!player.player_name || !player.position || !player.birth_place ||
+      !validBirthDate(player.birth_date) || !/^\d{16}$/.test(player.nik) ||
+      !storedLogoName(player.photo_name))) {
+    return apiError(res, 'Pemain belum dapat diverifikasi. Pastikan data dan foto lengkap.', 409);
+  }
+  db.prepare(`UPDATE team_account_players SET verified=?,verified_at=?,verified_by_admin_id=?
+    WHERE id=?`).run(
+    verified ? 1 : 0,
+    verified ? new Date().toISOString() : null,
+    verified ? req.session.adminId : null,
+    id
+  );
+  const syncResult = verified ? syncIflPassMembers() : { issuedCards: {}, newAccounts: {} };
+  const member = verified
+    ? db.prepare(`SELECT id FROM ifl_members WHERE source_type='team_player' AND source_id=?`).get(id)
+    : null;
+  const account = member ? syncResult.newAccounts[member.id] : null;
+  res.json({
+    ok: true,
+    id,
+    verified,
+    ...(member?.id && syncResult.issuedCards[member.id] ? { card_url: syncResult.issuedCards[member.id] } : {}),
+    ...(account ? { participant_account: account } : {})
+  });
+});
+app.put('/api/admin/team-players/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pemain tidak valid.');
+  const name = capitalizeWords(req.body?.name, 100);
+  const position = capitalizeWords(req.body?.position, 60);
+  const birthPlace = cleanText(req.body?.birth_place, 100);
+  const birthDate = String(req.body?.birth_date ?? '');
+  const nik = String(req.body?.nik ?? '').trim();
+  const number = Number(req.body?.number);
+  if (!name || !position || !birthPlace || !validBirthDate(birthDate) ||
+      !/^\d{16}$/.test(nik) || req.body?.number === '' ||
+      !Number.isInteger(number) || number < 0 || number > 9999) {
+    return apiError(res, 'Lengkapi nama, nomor, posisi, tempat/tanggal lahir, dan NIK 16 digit yang valid.');
+  }
+  const player = db.prepare('SELECT photo_name FROM team_account_players WHERE id=?').get(id);
+  if (!player) return apiError(res, 'Pemain tidak ditemukan.', 404);
+  try {
+    db.prepare(`UPDATE team_account_players SET player_name=?,jersey_number=?,position=?,
+      birth_place=?,birth_date=?,nik=?,verified=0,verified_at=NULL,verified_by_admin_id=NULL
+      WHERE id=?`).run(name, number, position, birthPlace, birthDate, nik, id);
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') return apiError(res, 'Nomor punggung sudah digunakan pemain lain.', 409);
+    throw error;
+  }
+  res.json({ id, name, number, position, birth_place: birthPlace, birth_date: birthDate,
+    nik, photo_name: player.photo_name, verified: 0, verified_at: null });
+});
+app.put('/api/admin/team-players/:id/photo', requireAdmin, express.raw({
+  type: ['image/png', 'image/jpeg', 'image/webp'],
+  limit: '2mb'
+}), async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pemain tidak valid.');
+  const image = logoContentTypes.get(req.get('content-type'));
+  if (!Buffer.isBuffer(req.body) || !req.body.length || !image || !image.signature(req.body)) {
+    return apiError(res, 'File foto tidak valid. Gunakan PNG, JPG, atau WEBP.');
+  }
+  const player = db.prepare('SELECT photo_name FROM team_account_players WHERE id=?').get(id);
+  if (!player) return apiError(res, 'Pemain tidak ditemukan.', 404);
+  const filename = `${randomUUID()}.${image.extension}`;
+  try {
+    await fs.promises.writeFile(path.join(TEAM_LOGOS_DIR, filename), req.body, { flag: 'wx' });
+    db.prepare('UPDATE team_account_players SET photo_name=?,verified=0,verified_at=NULL,verified_by_admin_id=NULL WHERE id=?')
+      .run(filename, id);
+  } catch (error) {
+    try { await removeStoredLogo(filename); } catch (cleanupError) { console.error(cleanupError); }
+    return next(error);
+  }
+  if (player.photo_name) await removeLogoIfUnused(player.photo_name);
+  res.json({ ok: true, photo_name: filename });
+});
+app.delete('/api/admin/team-players/:id', requireAdmin, async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pemain tidak valid.');
+  const player = db.prepare('SELECT photo_name FROM team_account_players WHERE id=?').get(id);
+  if (!player) return apiError(res, 'Pemain tidak ditemukan.', 404);
+  db.prepare('DELETE FROM team_account_players WHERE id=?').run(id);
+  if (player.photo_name) {
+    try { await removeLogoIfUnused(player.photo_name); } catch (error) { return next(error); }
+  }
+  res.json({ ok: true });
+});
+app.put('/api/admin/team-staff/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID staf tidak valid.');
+  const existing = db.prepare('SELECT id FROM team_account_staff WHERE id=?').get(id);
+  if (!existing) return apiError(res, 'Staf tidak ditemukan.', 404);
+  const name = capitalizeWords(req.body?.name, 100);
+  const position = capitalizeWords(req.body?.position, 60);
+  const roleValue = cleanText(req.body?.role, 20).toLocaleLowerCase('id-ID');
+  const role = roleValue === 'pelatih' ? 'Pelatih' : roleValue === 'ofisial' ? 'Ofisial' : '';
+  if (!name || !position || !role) return apiError(res, 'Nama, peran, dan jabatan staf wajib diisi.');
+  db.prepare(`UPDATE team_account_staff SET staff_name=?,role=?,position=? WHERE id=?`)
+    .run(name, role, position, id);
+  const member = db.prepare('SELECT photo_name FROM team_account_staff WHERE id=?').get(id);
+  res.json({ id, name, role, position, photo_name: member?.photo_name || null });
+});
+app.put('/api/admin/team-staff/:id/photo', requireAdmin, express.raw({
+  type: ['image/png', 'image/jpeg', 'image/webp'],
+  limit: '2mb'
+}), async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID staf tidak valid.');
+  const image = logoContentTypes.get(req.get('content-type'));
+  if (!Buffer.isBuffer(req.body) || !req.body.length || !image || !image.signature(req.body)) {
+    return apiError(res, 'File foto tidak valid. Gunakan PNG, JPG, atau WEBP.');
+  }
+  const member = db.prepare('SELECT photo_name FROM team_account_staff WHERE id=?').get(id);
+  if (!member) return apiError(res, 'Staf tidak ditemukan.', 404);
+  const filename = `${randomUUID()}.${image.extension}`;
+  try {
+    await fs.promises.writeFile(path.join(TEAM_LOGOS_DIR, filename), req.body, { flag: 'wx' });
+    db.prepare('UPDATE team_account_staff SET photo_name=? WHERE id=?').run(filename, id);
+  } catch (error) {
+    try { await removeStoredLogo(filename); } catch (cleanupError) {
+      console.error('Gagal membersihkan foto staf yang tidak tersimpan:', cleanupError);
+    }
+    return next(error);
+  }
+  if (member.photo_name) await removeLogoIfUnused(member.photo_name);
+  res.json({ ok: true, photo_name: filename });
+});
+app.delete('/api/admin/team-staff/:id', requireAdmin, async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID staf tidak valid.');
+  const member = db.prepare('SELECT photo_name FROM team_account_staff WHERE id=?').get(id);
+  if (!member) return apiError(res, 'Staf tidak ditemukan.', 404);
+  const result = db.prepare('DELETE FROM team_account_staff WHERE id=?').run(id);
+  if (!result.changes) return apiError(res, 'Staf tidak ditemukan.', 404);
+  if (member.photo_name) {
+    try { await removeLogoIfUnused(member.photo_name); } catch (error) { return next(error); }
+  }
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/voting', requireAdmin, (req, res) => {
+  const events = db.prepare('SELECT id,title,categories FROM events ORDER BY start_date DESC,id DESC').all();
+  const categories = events.flatMap(event => parseCategories(event.categories).map(category => {
+    const control = db.prepare(`SELECT is_open,updated_at FROM voting_categories
+      WHERE event_id=? AND event_category=?`).get(event.id, category);
+    const count = db.prepare(`SELECT COUNT(*) AS votes FROM voting_votes
+      WHERE event_id=? AND event_category=?`).get(event.id, category);
+    return {
+      event_id: event.id,
+      event_title: event.title,
+      event_category: category,
+      is_open: Boolean(control?.is_open),
+      updated_at: control?.updated_at || null,
+      votes: count.votes
+    };
+  }));
+  const payments = db.prepare(`SELECT p.id,p.voter_id,p.amount,p.points,p.status,p.proof_name,p.created_at,p.reviewed_at,
+      p.provider_order_id,p.provider_status,
+      v.name AS voter_name,v.email AS voter_email,v.whatsapp AS voter_whatsapp,a.username AS reviewer
+    FROM voting_payments p
+    JOIN voter_accounts v ON v.id=p.voter_id
+    LEFT JOIN admins a ON a.id=p.reviewed_by_admin_id
+    ORDER BY CASE p.status WHEN 'pending' THEN 0 ELSE 1 END,p.id DESC LIMIT 200`).all()
+    .map(payment => ({
+      ...payment,
+      proof_url: votingImageName(payment.proof_name) ? `/api/voting/payments/${payment.id}/proof` : null
+    }));
+  const voters = db.prepare(`SELECT v.id,v.name,v.email,v.whatsapp,
+      COALESCE(SUM(w.delta_points),0) AS balance
+    FROM voter_accounts v
+    LEFT JOIN voting_wallet_transactions w ON w.voter_id=v.id
+    GROUP BY v.id,v.name,v.email,v.whatsapp
+    ORDER BY v.name COLLATE NOCASE, v.id ASC`).all();
+  const leaderboard = db.prepare(`SELECT e.title AS event_title,v.event_category,v.player_id,
+      v.player_name,v.player_number,v.team_name,COUNT(*) AS points
+    FROM voting_votes v LEFT JOIN events e ON e.id=v.event_id
+    GROUP BY v.event_id,v.event_category,v.player_id,v.player_name,v.player_number,v.team_name,e.title
+    ORDER BY points DESC,v.player_name COLLATE NOCASE LIMIT 100`).all();
+  const recent_votes = db.prepare(`SELECT v.created_at,v.event_category,v.player_name,v.player_number,
+      v.team_name,e.title AS event_title,a.name AS voter_name,a.email AS voter_email
+    FROM voting_votes v
+    JOIN voter_accounts a ON a.id=v.voter_id
+    LEFT JOIN events e ON e.id=v.event_id
+    ORDER BY v.id DESC LIMIT 200`).all();
+  const stats = {
+    voters: db.prepare('SELECT COUNT(*) AS count FROM voter_accounts').get().count,
+    pending_payments: db.prepare("SELECT COUNT(*) AS count FROM voting_payments WHERE status='pending'").get().count,
+    approved_points: db.prepare("SELECT COALESCE(SUM(points),0) AS count FROM voting_payments WHERE status='approved'").get().count,
+    votes: db.prepare('SELECT COUNT(*) AS count FROM voting_votes').get().count,
+    points_in_wallet: db.prepare('SELECT COALESCE(SUM(delta_points),0) AS count FROM voting_wallet_transactions').get().count
+  };
+  const config = db.prepare('SELECT qris_instructions,qris_image_name FROM voting_config WHERE id=1').get();
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    stats,
+    categories,
+    payments,
+    voters,
+    leaderboard,
+    recent_votes,
+    qris_instructions: config?.qris_instructions || '',
+    qris_image_url: votingImageName(config?.qris_image_name) ? '/api/voting/qris' : null,
+    payment_mode: MIDTRANS_SERVER_KEY ? 'automatic' : 'manual',
+    midtrans_environment: MIDTRANS_ENV
+  });
+});
+app.post('/api/admin/voting/points', requireAdmin, (req, res) => {
+  const voterId = Number(req.body?.voter_id);
+  const deltaPoints = Number(req.body?.delta_points);
+  const description = cleanText(req.body?.description, 200) || 'Penambahan poin voting manual oleh admin';
+  if (!Number.isInteger(voterId) || voterId < 1) return apiError(res, 'Pemilih tidak valid.', 400);
+  if (!Number.isInteger(deltaPoints) || deltaPoints <= 0 || deltaPoints > 10000) {
+    return apiError(res, 'Jumlah poin manual harus bilangan bulat antara 1 dan 10000.', 400);
+  }
+  const voter = db.prepare('SELECT id FROM voter_accounts WHERE id=?').get(voterId);
+  if (!voter) return apiError(res, 'Akun pemilih tidak ditemukan.', 404);
+
+  const paymentId = Number(db.prepare(`INSERT INTO voting_payments(voter_id,amount,points,status,reviewed_by_admin_id,reviewed_at)
+    VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)`).run(
+    voterId,
+    deltaPoints * 1000,
+    deltaPoints,
+    'approved',
+    req.session.adminId
+  ).lastInsertRowid);
+
+  db.prepare(`INSERT INTO voting_wallet_transactions(voter_id,delta_points,payment_id,description)
+    VALUES(?,?,?,?)`).run(voterId, deltaPoints, paymentId, description);
+  res.json({ ok: true, voter_id: voterId, delta_points: deltaPoints, payment_id: paymentId, description });
+});
+app.put('/api/admin/voting/categories', requireAdmin, (req, res) => {
+  const eventId = Number(req.body?.event_id);
+  const category = validEventCategory(eventId, req.body?.event_category);
+  const isOpen = req.body?.is_open;
+  if (!category || typeof isOpen !== 'boolean') return apiError(res, 'Event, kategori, atau status voting tidak valid.');
+  if (isOpen) {
+    const rosterPlayers = db.prepare(`SELECT COUNT(*) AS count
+      FROM event_teams t
+      JOIN team_roster_submissions s ON s.event_team_id=t.id AND s.status='approved'
+        AND s.id=(SELECT MAX(latest.id) FROM team_roster_submissions latest
+          WHERE latest.event_team_id=t.id AND latest.status='approved')
+      JOIN team_roster_players p ON p.submission_id=s.id
+      WHERE t.event_id=? AND t.event_category=?`).get(eventId, category).count;
+    if (!rosterPlayers) return apiError(res, 'Kategori belum memiliki roster pemain yang disetujui.', 409);
+  }
+  db.prepare(`INSERT INTO voting_categories(event_id,event_category,is_open,updated_at)
+    VALUES(?,?,?,CURRENT_TIMESTAMP)
+    ON CONFLICT(event_id,event_category) DO UPDATE SET
+      is_open=excluded.is_open,updated_at=CURRENT_TIMESTAMP`).run(eventId, category, Number(isOpen));
+  res.json({ ok: true, event_id: eventId, event_category: category, is_open: isOpen });
+});
+app.put('/api/admin/voting/config', requireAdmin, (req, res) => {
+  const instructions = cleanText(req.body?.qris_instructions, 1000);
+  db.prepare('UPDATE voting_config SET qris_instructions=? WHERE id=1').run(instructions);
+  res.json({ ok: true });
+});
+app.put('/api/admin/voting/qris', requireAdmin, express.raw({
+  type: ['image/png', 'image/jpeg', 'image/webp'],
+  limit: '2mb'
+}), async (req, res, next) => {
+  const contentType = req.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (!req.body?.length || !validImageUpload(contentType, req.body)) {
+    return apiError(res, 'Unggah QRIS PNG, JPG, atau WEBP yang valid.');
+  }
+  const filename = `${randomUUID()}.${votingImageExtension(contentType)}`;
+  try {
+    await fs.promises.writeFile(path.join(VOTING_ASSETS_DIR, filename), req.body, { flag: 'wx' });
+    const old = db.prepare('SELECT qris_image_name FROM voting_config WHERE id=1').get();
+    db.prepare('UPDATE voting_config SET qris_image_name=? WHERE id=1').run(filename);
+    if (votingImageName(old?.qris_image_name)) {
+      fs.promises.unlink(path.join(VOTING_ASSETS_DIR, old.qris_image_name))
+        .catch(error => console.error('Gagal menghapus QRIS lama:', error));
+    }
+    res.json({ ok: true, qris_image_url: '/api/voting/qris' });
+  } catch (error) {
+    return next(error);
+  }
+});
+app.delete('/api/admin/voting/qris', requireAdmin, (req, res) => {
+  const config = db.prepare('SELECT qris_image_name FROM voting_config WHERE id=1').get();
+  db.prepare('UPDATE voting_config SET qris_image_name=NULL WHERE id=1').run();
+  if (votingImageName(config?.qris_image_name)) {
+    fs.promises.unlink(path.join(VOTING_ASSETS_DIR, config.qris_image_name))
+      .catch(error => console.error('Gagal menghapus QRIS:', error));
+  }
+  res.json({ ok: true });
+});
+app.put('/api/admin/voting/payments/:id/review', requireAdmin, (req, res) => {
+  const paymentId = Number(req.params.id);
+  const status = req.body?.status;
+  if (!Number.isInteger(paymentId) || paymentId < 1 || !['approved', 'rejected'].includes(status)) {
+    return apiError(res, 'Keputusan verifikasi transaksi tidak valid.');
+  }
+  const review = db.transaction(() => {
+    const payment = db.prepare(`SELECT id,voter_id,points,status,proof_name,provider_order_id
+      FROM voting_payments WHERE id=?`).get(paymentId);
+    if (!payment) return { error: 'Transaksi tidak ditemukan.', status: 404 };
+    if (payment.status !== 'pending') return { error: 'Transaksi sudah pernah diproses.', status: 409 };
+    if (payment.provider_order_id) return { error: 'Transaksi QRIS otomatis hanya dapat diverifikasi oleh Midtrans.', status: 409 };
+    if (status === 'approved' && !votingImageName(payment.proof_name)) {
+      return { error: 'Transaksi belum memiliki bukti pembayaran.', status: 409 };
+    }
+    const updated = db.prepare(`UPDATE voting_payments
+      SET status=?,reviewed_by_admin_id=?,reviewed_at=CURRENT_TIMESTAMP
+      WHERE id=? AND status='pending'`).run(status, req.session.adminId, paymentId);
+    if (!updated.changes) return { error: 'Transaksi sudah pernah diproses.', status: 409 };
+    if (status === 'approved') {
+      db.prepare(`INSERT INTO voting_wallet_transactions(voter_id,delta_points,payment_id,description)
+        VALUES(?,?,?,?)`).run(
+        payment.voter_id,
+        payment.points,
+        paymentId,
+        `Voucher voting Rp${payment.points * 1000}`
+      );
+    }
+    return { ok: true, status };
+  }).immediate;
+  const result = review();
+  if (result.error) return apiError(res, result.error, result.status);
+  res.json(result);
+});
+
 app.get('/api/admin/data', requireAdmin, (req, res) => {
   const events = db.prepare(`SELECT e.*,
     (SELECT COUNT(*) FROM participant_registrations r WHERE r.event_id=e.id AND r.status='pending') AS pending_registration_count
@@ -1170,6 +3155,7 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
   const event_teams_with_rosters = db.prepare('SELECT DISTINCT event_id FROM event_teams').all()
     .flatMap(({ event_id }) => getPublicParticipants(event_id));
   const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(x => [x.key, x.value]));
+  const sponsors = db.prepare('SELECT id,name,role,logo_name,link_url FROM sponsors ORDER BY id').all();
   const competition_configs = db.prepare('SELECT * FROM competition_configs ORDER BY event_id,event_category').all();
   const participant_registrations = db.prepare(`SELECT r.*,e.title AS event_title
     FROM participant_registrations r JOIN events e ON e.id=r.event_id
@@ -1182,9 +3168,15 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
       const submission = team && db.prepare(`SELECT id FROM team_roster_submissions
         WHERE event_team_id=? AND status='approved' ORDER BY id DESC LIMIT 1`).get(team.id);
       if (submission) {
+        const players = db.prepare(`SELECT id,player_name AS name,jersey_number AS number,position,
+          birth_info,birth_place,birth_date,photo_name AS photo
+          FROM team_roster_players WHERE submission_id=? ORDER BY sort_order,id`).all(submission.id)
+          .map(player => ({
+            ...player,
+            birth_info: combinedBirthInfo(player.birth_info, player.birth_place, player.birth_date)
+          }));
         roster = {
-          players: db.prepare(`SELECT id,player_name AS name,jersey_number AS number,position,photo_name AS photo
-            FROM team_roster_players WHERE submission_id=? ORDER BY sort_order,id`).all(submission.id),
+          players,
           staff: db.prepare(`SELECT staff_name AS name,role,position,photo_name AS photo
             FROM team_roster_staff WHERE submission_id=? ORDER BY sort_order,id`).all(submission.id)
         };
@@ -1193,7 +3185,10 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
       const intake = db.prepare(`SELECT players_json,staff_json FROM participant_roster_intakes
         WHERE registration_id=?`).get(registration.id);
       if (intake) roster = {
-        players: JSON.parse(intake.players_json),
+        players: JSON.parse(intake.players_json).map(player => ({
+          ...player,
+          birth_info: combinedBirthInfo(player.birth_info, player.birth_place, player.birth_date)
+        })),
         staff: JSON.parse(intake.staff_json)
       };
     }
@@ -1204,7 +3199,7 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
   });
   res.json({
     events, matches, event_teams: event_teams_with_rosters, settings,
-    competition_configs, participant_registrations, username: req.session.username
+    sponsors, competition_configs, participant_registrations, username: req.session.username
   });
 });
 
@@ -1450,6 +3445,10 @@ app.post('/api/admin/lineups/import', requireAdmin, express.raw({
 app.post('/api/admin/events', requireAdmin, (req, res) => {
   const b = req.body || {};
   const categories = cleanCategories(b.categories ?? []);
+  const categoryBirthYearMinimums = categories && cleanCategoryBirthYearMinimums(
+    categories, b.category_birth_year_minimums ?? {}
+  );
+  const maxPlayersPerTeam = parseEventMaxPlayers(b.max_players_per_team);
   const title = cleanText(b.title, 120);
   const category = cleanText(b.category || 'Turnamen', 60);
   const location = cleanText(b.location || 'Pontianak', 160);
@@ -1457,10 +3456,16 @@ app.post('/api/admin/events', requireAdmin, (req, res) => {
   const endDate = b.end_date ? cleanText(b.end_date, 10) : null;
   const status = cleanText(b.status || 'Akan Datang', 40);
   const description = cleanText(b.description, 2000);
-  if (!title || !validDate(startDate) || !categories) return apiError(res, 'Nama event, kategori event, atau tanggal mulai tidak valid. Maksimal 20 kategori, nama kategori unik, dan 40 karakter per kategori.');
+  if (!title || !validDate(startDate) || !categories || !categoryBirthYearMinimums || !maxPlayersPerTeam) {
+    return apiError(res, 'Nama event, kategori, batas pemain, batas tahun lahir, atau tanggal mulai tidak valid. Batas pemain 1–30, maksimal 20 kategori, dan tahun lahir minimal 1900 hingga tahun ini.');
+  }
   if (endDate && (!validDate(endDate) || endDate < startDate)) return apiError(res, 'Tanggal selesai tidak valid.');
-  const info = db.prepare(`INSERT INTO events(title,category,location,start_date,end_date,status,description,categories) VALUES(?,?,?,?,?,?,?,?)`)
-    .run(title, category, location, startDate, endDate, status, description, JSON.stringify(categories));
+  const info = db.prepare(`INSERT INTO events(
+    title,category,location,start_date,end_date,status,description,categories,category_birth_year_minimums,max_players_per_team
+  ) VALUES(?,?,?,?,?,?,?,?,?,?)`).run(
+    title, category, location, startDate, endDate, status, description,
+    JSON.stringify(categories), JSON.stringify(categoryBirthYearMinimums), maxPlayersPerTeam
+  );
   res.status(201).json({ id: Number(info.lastInsertRowid) });
 });
 app.put('/api/admin/events/:id', requireAdmin, (req, res) => {
@@ -1470,7 +3475,23 @@ app.put('/api/admin/events/:id', requireAdmin, (req, res) => {
   const title = cleanText(b.title, 120);
   const startDate = cleanText(b.start_date, 10);
   const endDate = b.end_date ? cleanText(b.end_date, 10) : null;
-  if (!Number.isInteger(id) || id < 1 || !title || !validDate(startDate) || !categories) return apiError(res, 'Data event atau kategori event tidak valid. Maksimal 20 kategori, nama kategori unik, dan 40 karakter per kategori.');
+  if (!Number.isInteger(id) || id < 1 || !title || !validDate(startDate) || !categories) {
+    return apiError(res, 'Data event atau kategori event tidak valid. Maksimal 20 kategori, nama kategori unik, dan 40 karakter per kategori.');
+  }
+  const existingEvent = db.prepare('SELECT category_birth_year_minimums,max_players_per_team FROM events WHERE id=?').get(id);
+  if (!existingEvent) return apiError(res, 'Event tidak ditemukan.', 404);
+  const maxPlayersPerTeam = parseEventMaxPlayers(b.max_players_per_team, existingEvent.max_players_per_team);
+  if (!maxPlayersPerTeam) return apiError(res, 'Batas maksimal pemain per tim harus berupa angka 1–30.');
+  const retainedBirthYearMinimums = Object.fromEntries(
+    Object.entries(parseCategoryBirthYearMinimums(existingEvent.category_birth_year_minimums))
+      .filter(([name]) => categories.some(category => category.toLocaleLowerCase('id-ID') === name.toLocaleLowerCase('id-ID')))
+  );
+  const categoryBirthYearMinimums = cleanCategoryBirthYearMinimums(
+    categories, b.category_birth_year_minimums ?? retainedBirthYearMinimums
+  );
+  if (!categoryBirthYearMinimums) {
+    return apiError(res, 'Batas tahun lahir tidak valid. Gunakan tahun minimal 1900 hingga tahun ini untuk setiap kategori yang sesuai.');
+  }
   if (endDate && (!validDate(endDate) || endDate < startDate)) return apiError(res, 'Tanggal selesai tidak valid.');
   const retainedCategories = new Set(categories.map(category => category.toLocaleLowerCase('id-ID')));
   const assignedCategories = db.prepare(`SELECT event_category FROM event_teams
@@ -1481,8 +3502,11 @@ app.put('/api/admin/events/:id', requireAdmin, (req, res) => {
     return apiError(res, 'Kategori yang sudah memiliki tim atau pendaftaran tertunda tidak dapat dihapus. Hapus atau pindahkan data pesertanya terlebih dahulu.', 409);
   }
   const updateEvent = db.transaction(() => {
-    const info = db.prepare(`UPDATE events SET title=?,category=?,location=?,start_date=?,end_date=?,status=?,description=?,categories=? WHERE id=?`)
-      .run(title, cleanText(b.category || 'Turnamen',60), cleanText(b.location || 'Pontianak',160), startDate, endDate, cleanText(b.status || 'Akan Datang',40), cleanText(b.description,2000), JSON.stringify(categories), id);
+    const info = db.prepare(`UPDATE events SET title=?,category=?,location=?,start_date=?,end_date=?,status=?,
+      description=?,categories=?,category_birth_year_minimums=?,max_players_per_team=? WHERE id=?`)
+      .run(title, cleanText(b.category || 'Turnamen',60), cleanText(b.location || 'Pontianak',160),
+        startDate, endDate, cleanText(b.status || 'Akan Datang',40), cleanText(b.description,2000),
+        JSON.stringify(categories), JSON.stringify(categoryBirthYearMinimums), maxPlayersPerTeam, id);
     if (info.changes) {
       const retained = new Set(categories.map(category => category.toLocaleLowerCase('id-ID')));
       const assigned = db.prepare("SELECT DISTINCT event_category FROM matches WHERE event_id=? AND event_category<>''").all(id);
@@ -1494,7 +3518,6 @@ app.put('/api/admin/events/:id', requireAdmin, (req, res) => {
     return info;
   });
   const info = updateEvent();
-  if (!info.changes) return apiError(res, 'Event tidak ditemukan.', 404);
   res.json({ ok: true });
 });
 app.delete('/api/admin/events/:id', requireAdmin, async (req, res, next) => {
@@ -1519,7 +3542,7 @@ app.delete('/api/admin/events/:id', requireAdmin, async (req, res, next) => {
     })();
     if (!info.changes) return apiError(res, 'Event tidak ditemukan.', 404);
     await Promise.all(logoNames.map(async filename => {
-      try { await removeStoredLogo(filename); }
+      try { await removeLogoIfUnused(filename); }
       catch (error) { console.error('Gagal menghapus logo peserta event:', error); }
     }));
     res.json({ ok: true });
@@ -1528,7 +3551,7 @@ app.delete('/api/admin/events/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-app.put('/api/admin/events/:id/registration-link', requireAdmin, (req, res) => {
+app.put('/api/admin/events/:id/registration-link', requireAdmin, requireLinkRegistration, (req, res) => {
   const eventId = Number(req.params.id);
   if (!Number.isInteger(eventId) || eventId < 1) return apiError(res, 'ID event tidak valid.');
   const token = randomBytes(24).toString('hex');
@@ -1536,14 +3559,14 @@ app.put('/api/admin/events/:id/registration-link', requireAdmin, (req, res) => {
   if (!result.changes) return apiError(res, 'Event tidak ditemukan.', 404);
   res.json({ ok: true, token });
 });
-app.delete('/api/admin/events/:id/registration-link', requireAdmin, (req, res) => {
+app.delete('/api/admin/events/:id/registration-link', requireAdmin, requireLinkRegistration, (req, res) => {
   const eventId = Number(req.params.id);
   if (!Number.isInteger(eventId) || eventId < 1) return apiError(res, 'ID event tidak valid.');
   const result = db.prepare('UPDATE events SET registration_token=NULL WHERE id=?').run(eventId);
   if (!result.changes) return apiError(res, 'Event tidak ditemukan.', 404);
   res.json({ ok: true });
 });
-app.delete('/api/admin/participant-registrations/:id', requireAdmin, async (req, res, next) => {
+app.delete('/api/admin/participant-registrations/:id', requireAdmin, requireLinkRegistration, async (req, res, next) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pendaftaran tidak valid.');
   const registration = db.prepare('SELECT * FROM participant_registrations WHERE id=?').get(id);
@@ -1573,7 +3596,7 @@ app.delete('/api/admin/participant-registrations/:id', requireAdmin, async (req,
   }
   res.json({ ok: true });
 });
-app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, (req, res) => {
+app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, requireLinkRegistration, (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pendaftaran tidak valid.');
   const registration = db.prepare('SELECT * FROM participant_registrations WHERE id=?').get(id);
@@ -1609,10 +3632,14 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, (req, res
     WHERE event_team_id=? AND status='approved' ORDER BY id DESC LIMIT 1`).get(approvedTeam.id);
   const currentPlayers = isApproved
     ? approvedSubmission
-    ? db.prepare(`SELECT id,player_name AS name,jersey_number AS number,position,photo_name AS photo
+    ? db.prepare(`SELECT id,player_name AS name,jersey_number AS number,position,
+      birth_info,birth_place,birth_date,photo_name AS photo
       FROM team_roster_players WHERE submission_id=? ORDER BY sort_order,id`).all(approvedSubmission.id)
     : []
-    : intake ? JSON.parse(intake.players_json) : [];
+    : intake ? JSON.parse(intake.players_json).map(player => ({
+      ...player,
+      birth_info: combinedBirthInfo(player.birth_info, player.birth_place, player.birth_date)
+    })) : [];
   const currentStaff = isApproved
     ? approvedSubmission
     ? db.prepare(`SELECT id,staff_name AS name,role,position,photo_name AS photo
@@ -1641,13 +3668,22 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, (req, res
   for (const [index, player] of players.entries()) {
     const name = capitalizeWords(player?.name, 100);
     const position = capitalizeWords(player?.position, 60);
+    const birthInfo = combinedBirthInfo(
+      player?.birth_info ?? currentPlayers[index]?.birth_info,
+      capitalizeWords(player?.birth_place ?? currentPlayers[index]?.birth_place, 100),
+      cleanText(player?.birth_date ?? currentPlayers[index]?.birth_date, 10)
+    );
     const number = Number(player?.number);
-    if (!name || !position || !Number.isInteger(number) || number < 0 || number > 9999 || !currentPlayers[index]?.photo) {
+    if (!name || !position || !Number.isInteger(number) || number < 0 || number > 9999 ||
+        !currentPlayers[index]?.photo) {
       return apiError(res, `Data pemain ke-${index + 1} belum lengkap atau tidak valid.`);
     }
     if (seenNumbers.has(number)) return apiError(res, 'Nomor punggung pemain tidak boleh sama.');
     seenNumbers.add(number);
-    editedPlayers.push({ ...currentPlayers[index], name, number, position, photo: currentPlayers[index].photo });
+    editedPlayers.push({
+      ...currentPlayers[index], name, number, position,
+      birth_info: birthInfo, photo: currentPlayers[index].photo
+    });
   }
   let coachCount = 0;
   let officialCount = 0;
@@ -1673,10 +3709,12 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, (req, res
       updateApprovedTeamMatchNames(matches, registration.team_name, teamName);
     }
     if (approvedTeam && approvedSubmission) {
-      const updatePlayer = db.prepare(`UPDATE team_roster_players SET player_name=?,jersey_number=?,position=?
+      const updatePlayer = db.prepare(`UPDATE team_roster_players SET player_name=?,jersey_number=?,position=?,
+        birth_info=?
         WHERE id=? AND submission_id=?`);
       editedPlayers.forEach((player, index) => updatePlayer.run(
-        player.name, player.number, player.position, currentPlayers[index].id, approvedSubmission.id
+        player.name, player.number, player.position, player.birth_info,
+        currentPlayers[index].id, approvedSubmission.id
       ));
       const updateStaff = db.prepare(`UPDATE team_roster_staff SET staff_name=?,role=?,position=?
         WHERE id=? AND submission_id=?`);
@@ -1718,9 +3756,16 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
   if (status === 'rejected') {
     const rosterPhotos = db.prepare('SELECT photo_name FROM participant_roster_photos WHERE registration_id=?')
       .all(id).map(row => row.photo_name);
+    const intake = db.prepare('SELECT players_json,staff_json FROM participant_roster_intakes WHERE registration_id=?').get(id);
+    if (intake) {
+      rosterPhotos.push(
+        ...JSON.parse(intake.players_json).map(player => player.photo),
+        ...JSON.parse(intake.staff_json).map(member => member.photo)
+      );
+    }
     try {
       db.prepare('DELETE FROM participant_registrations WHERE id=?').run(id);
-      await Promise.all([registration.logo_name, ...rosterPhotos].map(removeLogoIfUnused));
+      await Promise.all([registration.logo_name, ...rosterPhotos.filter(Boolean)].map(removeLogoIfUnused));
     } catch (error) {
       return next(error);
     }
@@ -1730,13 +3775,30 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
   if (status === 'approved') {
     const eventTeamCount = db.prepare('SELECT COUNT(*) AS count FROM event_teams WHERE event_id=?').get(registration.event_id).count;
     if (eventTeamCount >= 200) return apiError(res, 'Daftar peserta event sudah mencapai batas 200 tim.', 409);
-    const normalizedName = registration.team_name.replace(/\s+/g, ' ').toLocaleLowerCase('id-ID');
-    const duplicate = db.prepare('SELECT team_name FROM event_teams WHERE event_id=?').all(registration.event_id)
-      .some(team => team.team_name.replace(/\s+/g, ' ').toLocaleLowerCase('id-ID') === normalizedName);
+    const duplicate = db.prepare('SELECT team_name,team_account_id FROM event_teams WHERE event_id=?').all(registration.event_id)
+      .some(team => (registration.team_account_id && team.team_account_id === registration.team_account_id) ||
+        normalizeTeamName(team.team_name) === normalizeTeamName(registration.team_name));
     if (duplicate) return apiError(res, 'Nama tim sudah ada di daftar peserta event. Tolak pendaftaran duplikat.');
+    const event = db.prepare('SELECT categories,category_birth_year_minimums,max_players_per_team FROM events WHERE id=?')
+      .get(registration.event_id);
+    if (!event) return apiError(res, 'Event untuk pendaftaran ini tidak ditemukan.', 404);
+    const category = validEventCategory(registration.event_id, registration.event_category);
+    if (!category) return apiError(res, 'Kategori event untuk pendaftaran ini tidak valid.', 409);
     if (registration.roster_required) {
       const intake = db.prepare('SELECT * FROM participant_roster_intakes WHERE registration_id=?').get(id);
       if (!intake) return apiError(res, 'Pendaftaran belum memiliki data lengkap pemain, pelatih, dan ofisial.', 409);
+      const rosterPlayers = JSON.parse(intake.players_json);
+      if (rosterPlayers.length > event.max_players_per_team) {
+        return apiError(res, `Roster tim melebihi batas ${event.max_players_per_team} pemain pada event ini.`, 409);
+      }
+      if (registration.team_account_id) {
+        const minBirthYear = parseCategoryBirthYearMinimums(event.category_birth_year_minimums)[category];
+        if (Number.isInteger(minBirthYear) && rosterPlayers.some(player =>
+          !validBirthDate(player.birth_date) || Number(player.birth_date.slice(0, 4)) < minBirthYear
+        )) {
+          return apiError(res, `Roster memiliki pemain yang tidak memenuhi batas tahun lahir minimal ${minBirthYear}.`, 409);
+        }
+      }
     }
   }
 
@@ -1746,10 +3808,10 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
         const sortOrder = db.prepare('SELECT COALESCE(MAX(sort_order),-1)+1 AS next FROM event_teams WHERE event_id=?')
           .get(registration.event_id).next;
         const teamResult = db.prepare(`INSERT INTO event_teams(
-          event_id,team_name,logo_name,event_category,sort_order
-        ) VALUES(?,?,?,?,?)`).run(
+          event_id,team_name,logo_name,event_category,sort_order,team_account_id
+        ) VALUES(?,?,?,?,?,?)`).run(
           registration.event_id, registration.team_name, registration.logo_name,
-          registration.event_category, sortOrder
+          registration.event_category, sortOrder, registration.team_account_id
         );
         const intake = db.prepare('SELECT * FROM participant_roster_intakes WHERE registration_id=?').get(id);
         if (intake) {
@@ -1758,10 +3820,11 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
           ) VALUES(?,'approved',CURRENT_TIMESTAMP)`).run(Number(teamResult.lastInsertRowid));
           const submissionId = Number(submission.lastInsertRowid);
           const addPlayer = db.prepare(`INSERT INTO team_roster_players(
-            submission_id,player_name,jersey_number,position,photo_name,sort_order
-          ) VALUES(?,?,?,?,?,?)`);
+            submission_id,player_name,jersey_number,position,birth_info,photo_name,sort_order
+          ) VALUES(?,?,?,?,?,?,?)`);
           JSON.parse(intake.players_json).forEach((player, index) => addPlayer.run(
-            submissionId, player.name, player.number, player.position, player.photo, index
+            submissionId, player.name, player.number, player.position,
+            combinedBirthInfo(player.birth_info, player.birth_place, player.birth_date), player.photo, index
           ));
           const addStaff = db.prepare(`INSERT INTO team_roster_staff(
             submission_id,staff_name,role,position,photo_name,sort_order
@@ -1780,50 +3843,338 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
 
   res.json({ ok: true, status });
 });
-app.get('/api/admin/events/:id/participants/export', requireAdmin, async (req, res, next) => {
+app.get('/api/admin/events/:id/player-names/export', requireAdmin, async (req, res, next) => {
   const eventId = Number(req.params.id);
   if (!Number.isInteger(eventId) || eventId < 1) return apiError(res, 'ID event tidak valid.');
-  const event = db.prepare('SELECT title FROM events WHERE id=?').get(eventId);
+  const event = db.prepare('SELECT title,categories FROM events WHERE id=?').get(eventId);
   if (!event) return apiError(res, 'Event tidak ditemukan.', 404);
   try {
     const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('Peserta');
-    sheet.columns = [
-      { header: 'Nama Tim', key: 'team_name', width: 36 },
-      { header: 'Status', key: 'status', width: 20 },
-      { header: 'Tanggal Daftar', key: 'created_at', width: 24 },
-      { header: 'Logo Tim', key: 'logo', width: 18 }
-    ];
-    sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF80652E' } };
-    sheet.views = [{ state: 'frozen', ySplit: 1 }];
-    sheet.autoFilter = { from: 'A1', to: 'D1' };
+    const teams = db.prepare(`SELECT id,team_name,event_category FROM event_teams
+      WHERE event_id=? ORDER BY sort_order,id`).all(eventId);
+    const playerRows = db.prepare(`SELECT t.id AS event_team_id,p.player_name,p.position
+      FROM event_teams t
+      JOIN team_roster_submissions s ON s.event_team_id=t.id AND s.status='approved'
+        AND s.id=(SELECT MAX(latest.id) FROM team_roster_submissions latest
+          WHERE latest.event_team_id=t.id AND latest.status='approved')
+      JOIN team_roster_players p ON p.submission_id=s.id
+      WHERE t.event_id=? ORDER BY t.sort_order,p.sort_order,p.id`).all(eventId);
+    const playersByTeam = new Map();
+    for (const player of playerRows) {
+      if (!playersByTeam.has(player.event_team_id)) playersByTeam.set(player.event_team_id, []);
+      const name = cleanText(player.player_name, 200);
+      const position = cleanText(player.position, 60).toLocaleLowerCase('id-ID');
+      const isGoalkeeper = /\bkiper\b/.test(position)
+        || /\bgoal\s*keeper\b/.test(position)
+        || /\bpenjaga\s*gawang\b/.test(position)
+        || /(^|[\s,;/])gk($|[\s,;/])/.test(position);
+      playersByTeam.get(player.event_team_id).push(
+        isGoalkeeper && !/\(GK\)\s*$/.test(name) ? `${name} (GK)` : name
+      );
+    }
 
+    const categories = [];
+    const categoryNames = new Map();
+    const addCategory = value => {
+      const name = cleanText(value, 100) || 'Tanpa Kategori';
+      const key = name.toLocaleLowerCase('id-ID');
+      if (!categoryNames.has(key)) {
+        categoryNames.set(key, name);
+        categories.push(name);
+      }
+    };
+    parseCategories(event.categories).forEach(addCategory);
+    teams.forEach(team => addCategory(team.event_category));
+    if (!categories.length) addCategory('Tanpa Kategori');
+
+    const usedSheetNames = new Set();
+    const sheetName = category => {
+      const base = category.replace(/[\\/?*:[\]]/g, ' ').replace(/[\u0000-\u001f]/g, ' ')
+        .replace(/\s+/g, ' ').trim().replace(/^'+|'+$/g, '').slice(0, 31) || 'Kategori';
+      let name = base;
+      let suffix = 2;
+      while (usedSheetNames.has(name.toLocaleLowerCase('id-ID'))) {
+        const ending = ` (${suffix++})`;
+        name = `${base.slice(0, 31 - ending.length)}${ending}`;
+      }
+      usedSheetNames.add(name.toLocaleLowerCase('id-ID'));
+      return name;
+    };
+    const titleFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF17140C' } };
+    const teamFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF211D13' } };
+    for (const category of categories) {
+      const sheet = workbook.addWorksheet(sheetName(category));
+      sheet.columns = [{ width: 42 }];
+      sheet.views = [{ state: 'frozen', ySplit: 2 }];
+      const titleRow = sheet.addRow([event.title]);
+      titleRow.height = 30;
+      titleRow.font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } };
+      titleRow.fill = titleFill;
+      const categoryRow = sheet.addRow([category]);
+      categoryRow.height = 23;
+      categoryRow.font = { bold: true, size: 12, color: { argb: 'FF80652E' } };
+      const categoryKey = category.toLocaleLowerCase('id-ID');
+      const categoryTeams = teams.filter(team =>
+        (cleanText(team.event_category, 100) || 'Tanpa Kategori').toLocaleLowerCase('id-ID') === categoryKey
+      );
+      for (const team of categoryTeams) {
+        const teamRow = sheet.addRow([team.team_name]);
+        teamRow.height = 23;
+        teamRow.font = { bold: true, color: { argb: 'FFE8C36B' } };
+        teamRow.fill = teamFill;
+        for (const playerName of playersByTeam.get(team.id) || []) {
+          sheet.addRow([playerName]).alignment = { vertical: 'middle' };
+        }
+        sheet.addRow([]);
+      }
+    }
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    const slug = event.title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 60) || `event-${eventId}`;
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="nama-pemain-${slug}.xlsx"`
+    });
+    res.send(Buffer.from(buffer));
+  } catch (error) {
+    next(error);
+  }
+});
+app.get('/api/admin/events/:id/participants/export', requireAdmin, requireLinkRegistration, async (req, res, next) => {
+  const eventId = Number(req.params.id);
+  if (!Number.isInteger(eventId) || eventId < 1) return apiError(res, 'ID event tidak valid.');
+  const event = db.prepare('SELECT title,categories FROM events WHERE id=?').get(eventId);
+  if (!event) return apiError(res, 'Event tidak ditemukan.', 404);
+  try {
+    const workbook = new ExcelJS.Workbook();
     const registrations = db.prepare(`SELECT id,team_name,logo_name,status,created_at
+      ,event_category
       FROM participant_registrations WHERE event_id=? AND status IN ('pending','approved')
       ORDER BY created_at,id`).all(eventId);
     const registrationLogos = new Set(registrations.map(row => row.logo_name));
-    const imported = db.prepare('SELECT team_name,logo_name FROM event_teams WHERE event_id=? ORDER BY sort_order,id')
+    const imported = db.prepare('SELECT id,team_name,logo_name,event_category FROM event_teams WHERE event_id=? ORDER BY sort_order,id')
       .all(eventId)
       .filter(team => !registrationLogos.has(team.logo_name))
-      .map(team => ({ ...team, status: 'Peserta impor/manual', created_at: '' }));
-    const rows = [...registrations, ...imported];
-    for (const [index, participant] of rows.entries()) {
-      const excelRow = index + 2;
-      sheet.addRow({
-        team_name: participant.team_name,
-        status: participant.status === 'approved' ? 'Disetujui'
-          : participant.status === 'pending' ? 'Menunggu persetujuan'
-            : participant.status === 'rejected' ? 'Ditolak'
-              : participant.status,
-        created_at: participant.created_at
-      }).height = 52;
-      if (participant.logo_name) {
-        const logoPath = path.join(TEAM_LOGOS_DIR, participant.logo_name);
-        const buffer = await fs.promises.readFile(logoPath);
-        const extension = path.extname(participant.logo_name).slice(1);
-        const imageId = workbook.addImage({ buffer, extension });
-        sheet.addImage(imageId, { tl: { col: 3, row: excelRow - 1 }, ext: { width: 64, height: 48 } });
+      .map(team => ({ ...team, status: 'imported', created_at: '' }));
+    const participantRows = [
+      ...registrations,
+      ...imported
+    ].map(participant => ({
+      ...participant,
+      status_label: participant.status === 'approved' ? 'Disetujui'
+        : participant.status === 'pending' ? 'Menunggu persetujuan'
+          : participant.status === 'imported' ? 'Peserta impor/manual'
+            : participant.status,
+      players: [],
+      staff: []
+    }));
+    for (const participant of participantRows) {
+      let roster;
+      if (participant.status === 'pending') {
+        roster = db.prepare('SELECT players_json,staff_json FROM participant_roster_intakes WHERE registration_id=?')
+          .get(participant.id);
+        if (roster) {
+          participant.players = JSON.parse(roster.players_json).map(player => ({
+            ...player,
+            birth_info: combinedBirthInfo(player.birth_info, player.birth_place, player.birth_date)
+          }));
+          participant.staff = JSON.parse(roster.staff_json);
+        }
+      } else {
+        const team = db.prepare('SELECT id FROM event_teams WHERE event_id=? AND team_name=?')
+          .get(eventId, participant.team_name);
+        const submission = team && db.prepare(`SELECT id FROM team_roster_submissions
+          WHERE event_team_id=? AND status='approved' ORDER BY id DESC LIMIT 1`).get(team.id);
+        if (submission) {
+          participant.players = db.prepare(`SELECT player_name AS name,jersey_number AS number,position,
+            birth_info,birth_place,birth_date,photo_name AS photo FROM team_roster_players
+            WHERE submission_id=? ORDER BY sort_order,id`).all(submission.id)
+            .map(player => ({
+              ...player,
+              birth_info: combinedBirthInfo(player.birth_info, player.birth_place, player.birth_date)
+            }));
+          participant.staff = db.prepare(`SELECT staff_name AS name,role,position,photo_name AS photo
+            FROM team_roster_staff WHERE submission_id=? ORDER BY sort_order,id`).all(submission.id);
+        }
+      }
+    }
+
+    const addHeader = (sheet, lastColumn) => {
+      sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF80652E' } };
+      sheet.views = [{ state: 'frozen', ySplit: 1 }];
+      sheet.autoFilter = { from: 'A1', to: `${lastColumn}1` };
+    };
+    const addPhoto = async (sheet, row, column, filename, width = 48) => {
+      if (!filename) return;
+      const extension = path.extname(filename).slice(1).toLowerCase();
+      if (!['png', 'jpg', 'jpeg'].includes(extension)) return;
+      const imageId = workbook.addImage({
+        buffer: await fs.promises.readFile(path.join(TEAM_LOGOS_DIR, filename)),
+        extension: extension === 'jpg' ? 'jpeg' : extension
+      });
+      sheet.addImage(imageId, {
+        tl: { col: column - 1, row: row - 1 },
+        ext: { width, height: width }
+      });
+    };
+
+    const teamsSheet = workbook.addWorksheet('Peserta');
+    teamsSheet.columns = [
+      { header: 'Nama Tim', key: 'team', width: 36 },
+      { header: 'Status', key: 'status', width: 24 },
+      { header: 'Tanggal Daftar', key: 'created_at', width: 22 },
+      { header: 'File Logo', key: 'logo', width: 24 },
+      { header: 'Kategori', key: 'category', width: 22 }
+    ];
+    addHeader(teamsSheet, 'E');
+    for (const [index, participant] of participantRows.entries()) {
+      const rowNumber = index + 2;
+      teamsSheet.addRow({
+        team: participant.team_name, status: participant.status_label,
+        created_at: participant.created_at || '', logo: participant.logo_name || '',
+        category: participant.event_category || ''
+      }).height = 42;
+      await addPhoto(teamsSheet, rowNumber, 4, participant.logo_name, 36);
+    }
+
+    const categoryOrder = parseCategories(event.categories);
+    const categories = [...new Set([
+      ...categoryOrder,
+      ...participantRows.map(participant => cleanText(participant.event_category, 100) || 'Tanpa Kategori')
+    ])];
+    categories.sort((left, right) => {
+      const leftIndex = categoryOrder.indexOf(left);
+      const rightIndex = categoryOrder.indexOf(right);
+      if (leftIndex !== -1 || rightIndex !== -1) {
+        return (leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex) -
+          (rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex);
+      }
+      return left.localeCompare(right, 'id');
+    });
+    const usedSheetNames = new Set(['peserta']);
+    const categorySheetName = category => {
+      const base = (category || 'Tanpa Kategori')
+        .replace(/[\\/?*:[\]]/g, ' ')
+        .replace(/[\u0000-\u001f]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/^'+|'+$/g, '')
+        .slice(0, 31) || 'Kategori';
+      let name = base;
+      let suffix = 2;
+      while (usedSheetNames.has(name.toLocaleLowerCase('id-ID'))) {
+        const ending = ` (${suffix++})`;
+        name = `${base.slice(0, 31 - ending.length)}${ending}`;
+      }
+      usedSheetNames.add(name.toLocaleLowerCase('id-ID'));
+      return name;
+    };
+    const sectionFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF211D13' } };
+    const columnHeaderFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF80652E' } };
+    const styleColumnHeader = row => {
+      row.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      row.fill = columnHeaderFill;
+      row.alignment = { vertical: 'middle', wrapText: true };
+    };
+
+    for (const category of categories) {
+      const sheet = workbook.addWorksheet(categorySheetName(category));
+      sheet.columns = [
+        { header: 'No.', width: 8 },
+        { header: 'Nama', width: 30 },
+        { header: 'No. Punggung', width: 15 },
+        { header: 'Posisi / Bagian', width: 22 },
+        { header: 'Tempat, Tanggal Lahir / Jabatan', width: 34 },
+        { header: 'Foto', width: 16 }
+      ];
+      sheet.views = [{ state: 'frozen', ySplit: 1 }];
+      sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+      sheet.mergeCells('A1:F1');
+      const categoryTitle = sheet.getCell('A1');
+      categoryTitle.value = `${event.title} · ${category}`;
+      categoryTitle.font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } };
+      categoryTitle.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF17140C' } };
+      categoryTitle.alignment = { vertical: 'middle' };
+      sheet.getRow(1).height = 30;
+
+      const teams = participantRows.filter(participant =>
+        (cleanText(participant.event_category, 100) || 'Tanpa Kategori') === category);
+      for (const participant of teams) {
+        const teamHeaderRow = sheet.addRow(['', participant.team_name]);
+        const teamRowNumber = teamHeaderRow.number;
+        sheet.mergeCells(`B${teamRowNumber}:F${teamRowNumber}`);
+        teamHeaderRow.height = 46;
+        teamHeaderRow.eachCell({ includeEmpty: true }, cell => {
+          cell.fill = sectionFill;
+          cell.font = { bold: true, size: 14, color: { argb: 'FFE8C36B' } };
+          cell.alignment = { vertical: 'middle', wrapText: true };
+        });
+        await addPhoto(sheet, teamRowNumber, 1, participant.logo_name, 40);
+
+        const metadataRow = sheet.addRow([
+          `Status: ${participant.status_label}`,
+          `Jumlah pemain: ${participant.players.length}`,
+          `Jumlah pelatih/ofisial: ${participant.staff.length}`,
+          `Tanggal daftar: ${participant.created_at || '—'}`
+        ]);
+        sheet.mergeCells(`D${metadataRow.number}:F${metadataRow.number}`);
+        metadataRow.eachCell({ includeEmpty: true }, cell => {
+          cell.font = { italic: true, color: { argb: 'FFAAA496' } };
+          cell.alignment = { vertical: 'middle', wrapText: true };
+        });
+
+        const playersHeading = sheet.addRow(['DAFTAR PEMAIN']);
+        sheet.mergeCells(`A${playersHeading.number}:F${playersHeading.number}`);
+        playersHeading.getCell(1).font = { bold: true, color: { argb: 'FF80652E' } };
+        const playerHeader = sheet.addRow(['No.', 'Nama Pemain', 'No. Punggung', 'Posisi', 'Tempat, Tanggal Lahir', 'Foto']);
+        styleColumnHeader(playerHeader);
+        if (participant.players.length) {
+          for (const [index, player] of participant.players.entries()) {
+            const playerRow = sheet.addRow([
+              index + 1,
+              player.name,
+              player.number,
+              player.position || '',
+              combinedBirthInfo(player.birth_info, player.birth_place, player.birth_date),
+              player.photo || ''
+            ]);
+            playerRow.height = 42;
+            playerRow.alignment = { vertical: 'middle', wrapText: true };
+            await addPhoto(sheet, playerRow.number, 6, player.photo, 36);
+          }
+        } else {
+          const emptyPlayersRow = sheet.addRow(['Belum ada data pemain.']);
+          sheet.mergeCells(`A${emptyPlayersRow.number}:F${emptyPlayersRow.number}`);
+          emptyPlayersRow.getCell(1).font = { italic: true, color: { argb: 'FF8E8779' } };
+        }
+
+        const staffHeading = sheet.addRow(['DAFTAR PELATIH & OFISIAL']);
+        sheet.mergeCells(`A${staffHeading.number}:F${staffHeading.number}`);
+        staffHeading.getCell(1).font = { bold: true, color: { argb: 'FF80652E' } };
+        const staffHeader = sheet.addRow(['No.', 'Nama', 'Bagian', 'Jabatan', '', 'Foto']);
+        styleColumnHeader(staffHeader);
+        if (participant.staff.length) {
+          for (const [index, member] of participant.staff.entries()) {
+            const staffRow = sheet.addRow([
+              index + 1, member.name, member.role, member.position || '', '', member.photo || ''
+            ]);
+            staffRow.height = 42;
+            staffRow.alignment = { vertical: 'middle', wrapText: true };
+            await addPhoto(sheet, staffRow.number, 6, member.photo, 36);
+          }
+        } else {
+          const emptyStaffRow = sheet.addRow(['Belum ada data pelatih/ofisial.']);
+          sheet.mergeCells(`A${emptyStaffRow.number}:F${emptyStaffRow.number}`);
+          emptyStaffRow.getCell(1).font = { italic: true, color: { argb: 'FF8E8779' } };
+        }
+        sheet.addRow([]);
+      }
+      if (!teams.length) {
+        const emptyCategory = sheet.addRow(['Belum ada tim pada kategori ini.']);
+        sheet.mergeCells(`A${emptyCategory.number}:F${emptyCategory.number}`);
+        emptyCategory.getCell(1).font = { italic: true, color: { argb: 'FF8E8779' } };
       }
     }
     const buffer = await workbook.xlsx.writeBuffer();
@@ -1869,10 +4220,109 @@ async function removeLogoIfUnused(name) {
     UNION ALL SELECT 1 FROM matches WHERE home_logo=? OR away_logo=?
     UNION ALL SELECT 1 FROM team_roster_players WHERE photo_name=?
     UNION ALL SELECT 1 FROM team_roster_staff WHERE photo_name=?
-    UNION ALL SELECT 1 FROM participant_roster_photos WHERE photo_name=? LIMIT 1`)
-    .get(name, name, name, name, name, name, name);
-  if (!referenced) await removeStoredLogo(name);
+    UNION ALL SELECT 1 FROM participant_roster_photos WHERE photo_name=?
+    UNION ALL SELECT 1 FROM team_account_players WHERE photo_name=?
+    UNION ALL SELECT 1 FROM sponsors WHERE logo_name=?
+    UNION ALL SELECT 1 FROM team_accounts WHERE logo_name=?
+    UNION ALL SELECT 1 FROM ifl_members WHERE photo_name=? LIMIT 1`)
+    .get(name, name, name, name, name, name, name, name, name, name, name);
+  if (referenced) return;
+  const referencedByPendingRoster = db.prepare('SELECT players_json,staff_json FROM participant_roster_intakes')
+    .all().some(intake => [
+      ...JSON.parse(intake.players_json),
+      ...JSON.parse(intake.staff_json)
+    ].some(member => member.photo === name));
+  if (!referencedByPendingRoster) await removeStoredLogo(name);
 }
+
+async function clearLinkRegistrationData() {
+  const registrations = db.prepare(`SELECT id,event_id,team_name,logo_name,status
+    FROM participant_registrations WHERE team_account_id IS NULL`).all();
+  const approvedTeams = registrations
+    .filter(registration => registration.status === 'approved')
+    .map(registration => db.prepare('SELECT id FROM event_teams WHERE event_id=? AND team_name=? AND team_account_id IS NULL')
+      .get(registration.event_id, registration.team_name))
+    .filter(Boolean);
+  const teamIds = [...new Set(approvedTeams.map(team => team.id))];
+  const logoNames = [
+    ...registrations.map(registration => registration.logo_name),
+    ...db.prepare('SELECT photo_name FROM participant_roster_photos').all().map(row => row.photo_name),
+    ...teamIds.flatMap(teamId => [
+      ...db.prepare(`SELECT p.photo_name FROM team_roster_submissions s
+        JOIN team_roster_players p ON p.submission_id=s.id WHERE s.event_team_id=?`).all(teamId),
+      ...db.prepare(`SELECT staff.photo_name FROM team_roster_submissions s
+        JOIN team_roster_staff staff ON staff.submission_id=s.id WHERE s.event_team_id=?`).all(teamId)
+    ].map(row => row.photo_name))
+  ].filter(Boolean);
+  const tokenCount = db.prepare('SELECT COUNT(*) AS count FROM events WHERE registration_token IS NOT NULL').get().count;
+  const clearData = db.transaction(() => {
+    for (const teamId of teamIds) {
+      clearAppliedRostersForTeam(teamId);
+      db.prepare('DELETE FROM event_teams WHERE id=?').run(teamId);
+    }
+    db.prepare('DELETE FROM participant_registrations WHERE team_account_id IS NULL').run();
+    db.prepare('UPDATE events SET registration_token=NULL WHERE registration_token IS NOT NULL').run();
+  });
+  clearData();
+  await Promise.all([...new Set(logoNames)].map(removeLogoIfUnused));
+  if (registrations.length || tokenCount) {
+    console.log(`Pendaftaran tim lewat link dibersihkan: ${registrations.length} pendaftaran, ${teamIds.length} tim disetujui, ${tokenCount} link.`);
+  }
+}
+
+app.post('/api/admin/sponsors', requireAdmin, express.raw({
+  type: ['image/png', 'image/jpeg', 'image/webp'],
+  limit: '1mb'
+}), async (req, res, next) => {
+  const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
+  const role = typeof req.query.role === 'string' ? req.query.role.trim() : '';
+  const rawUrl = typeof req.query.link_url === 'string' ? req.query.link_url.trim() : '';
+  if (!name || name.length > 100) return apiError(res, 'Nama sponsor wajib diisi (maksimal 100 karakter).');
+  if (role.length > 120) return apiError(res, 'Keterangan sponsor maksimal 120 karakter.');
+  if (!rawUrl || rawUrl.length > 500) return apiError(res, 'Link sponsor wajib diisi (maksimal 500 karakter).');
+  let link;
+  try {
+    link = new URL(rawUrl);
+  } catch {
+    return apiError(res, 'Link sponsor harus berupa URL yang valid.');
+  }
+  if (!['http:', 'https:'].includes(link.protocol) || !link.hostname || link.username || link.password) {
+    return apiError(res, 'Link sponsor hanya boleh menggunakan alamat HTTP atau HTTPS yang valid.');
+  }
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) return apiError(res, 'Pilih file logo sponsor PNG, JPG, atau WEBP.');
+  const image = logoContentTypes.get(req.get('content-type'));
+  if (!image || !image.signature(req.body)) return apiError(res, 'File logo tidak valid. Gunakan gambar PNG, JPG, atau WEBP.');
+
+  const filename = `${randomUUID()}.${image.extension}`;
+  let result;
+  try {
+    await fs.promises.writeFile(path.join(TEAM_LOGOS_DIR, filename), req.body, { flag: 'wx' });
+    result = db.prepare('INSERT INTO sponsors(name,role,logo_name,link_url) VALUES(?,?,?,?)')
+      .run(name, role, filename, link.href);
+  } catch (error) {
+    try {
+      await removeStoredLogo(filename);
+    } catch (cleanupError) {
+      console.error('Gagal membersihkan unggahan logo sponsor yang tidak tersimpan:', cleanupError);
+    }
+    return next(error);
+  }
+  res.status(201).json({ ok: true, id: Number(result.lastInsertRowid), name, role, logo_name: filename, link_url: link.href });
+});
+
+app.delete('/api/admin/sponsors/:id', requireAdmin, async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID sponsor tidak valid.');
+  const sponsor = db.prepare('SELECT logo_name FROM sponsors WHERE id=?').get(id);
+  if (!sponsor) return apiError(res, 'Sponsor tidak ditemukan.', 404);
+  db.prepare('DELETE FROM sponsors WHERE id=?').run(id);
+  try {
+    await removeLogoIfUnused(sponsor.logo_name);
+  } catch (error) {
+    return next(error);
+  }
+  res.json({ ok: true });
+});
 
 app.put('/api/admin/matches/:id/logos/:side', requireAdmin, express.raw({
   type: ['image/png', 'image/jpeg', 'image/webp'],
@@ -2114,10 +4564,651 @@ app.post('/api/admin/change-password', requireAdmin, (req, res) => {
   db.prepare('UPDATE admins SET password_hash=? WHERE id=?').run(bcrypt.hashSync(next, 12), admin.id);
   res.json({ ok: true });
 });
+app.put('/api/admin/change-username', requireAdmin, (req, res) => {
+  const current = String(req.body.current_password ?? '');
+  const username = String(req.body.new_username ?? '').trim();
+  if (!validTeamUsername(username) || username.length > 80) {
+    return apiError(res, 'Username harus 3–80 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, @, +, atau -.');
+  }
+  const admin = db.prepare('SELECT * FROM admins WHERE id=?').get(req.session.adminId);
+  if (!admin || !bcrypt.compareSync(current, admin.password_hash)) return apiError(res, 'Password saat ini salah.', 401);
+  const duplicate = db.prepare('SELECT id FROM admins WHERE username=? COLLATE NOCASE AND id<>?').get(username, admin.id);
+  if (duplicate) return apiError(res, 'Username tersebut sudah digunakan admin lain.', 409);
+  db.prepare('UPDATE admins SET username=? WHERE id=?').run(username, admin.id);
+  req.session.username = username;
+  res.json({ ok: true, username });
+});
 
+app.get('/player-pass', (req, res) => {
+  res.set({ 'Cache-Control':'no-store','Referrer-Policy':'no-referrer' });
+  res.sendFile(path.join(__dirname,'public','player-pass.html'));
+});
+app.get('/gate', (req, res) => res.status(410).send('Fitur scan gate sudah dinonaktifkan.'));
+
+function newIflMemberCode() {
+  return `IFL-${new Date().getFullYear()}-${randomUUID().slice(0, 12).toUpperCase()}`;
+}
+function hashPassToken(token) {
+  return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+function validPassToken(token) {
+  return typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token);
+}
+function participantUsernameBase(memberName) {
+  const username = String(memberName || '').normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('id-ID')
+    .replace(/[^a-z0-9._-]+/g, '.').replace(/^[._-]+|[._-]+$/g, '');
+  return username.slice(0, 70) || 'peserta';
+}
+function participantInitialPassword(member) {
+  if (member.source_type === 'team_player') {
+    const player = db.prepare('SELECT birth_date FROM team_account_players WHERE id=?')
+      .get(member.source_id);
+    if (player && /^\d{4}-\d{2}-\d{2}$/.test(player.birth_date || '')) return player.birth_date;
+  }
+  return '12345678';
+}
+function legacyTeamParticipantUsernameBase(teamName, memberName) {
+  const normalize = value => String(value || '').normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('id-ID')
+    .replace(/[^a-z0-9._-]+/g, '.').replace(/^[._-]+|[._-]+$/g, '');
+  return [normalize(teamName), normalize(memberName)].filter(Boolean).join('.').slice(0, 70) || 'peserta';
+}
+function migrateLegacyParticipantUsernames() {
+  const migrationKey = 'participant-usernames-use-member-name';
+  if (db.prepare('SELECT 1 FROM ifl_app_migrations WHERE migration_key=?').get(migrationKey)) return;
+  const accounts = db.prepare(`SELECT a.member_id,a.username,m.team_name,m.member_name
+    FROM ifl_participant_accounts a JOIN ifl_members m ON m.id=a.member_id`).all();
+  const updateUsername = db.prepare(`UPDATE ifl_participant_accounts
+    SET username=?,auth_version=auth_version+1,updated_at=CURRENT_TIMESTAMP WHERE member_id=?`);
+  const migration = db.transaction(() => {
+    for (const account of accounts) {
+      const legacyBase = legacyTeamParticipantUsernameBase(account.team_name,account.member_name);
+      const suffix = account.username.startsWith(`${legacyBase}.`)
+        ? account.username.slice(legacyBase.length+1) : '';
+      if (account.username !== legacyBase && !/^\d+$/.test(suffix)) continue;
+      const base = participantUsernameBase(account.member_name);
+      let username = base;
+      let index = 2;
+      while (db.prepare(`SELECT 1 FROM ifl_participant_accounts
+        WHERE username=? COLLATE NOCASE AND member_id<>?`).get(username,account.member_id)) {
+        const suffixValue = String(index++);
+        username = `${base.slice(0,Math.max(1,79-suffixValue.length))}.${suffixValue}`;
+      }
+      if (username !== account.username) updateUsername.run(username,account.member_id);
+    }
+    db.prepare('INSERT INTO ifl_app_migrations(migration_key) VALUES(?)').run(migrationKey);
+  });
+  migration();
+}
+function encryptPassToken(token) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', PASS_TOKEN_ENCRYPTION_KEY, iv);
+  const encrypted = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+  return [
+    iv.toString('base64url'),
+    cipher.getAuthTag().toString('base64url'),
+    encrypted.toString('base64url')
+  ].join('.');
+}
+function decryptPassToken(value) {
+  const [ivValue,tagValue,encryptedValue] = String(value || '').split('.');
+  const iv = Buffer.from(ivValue || '', 'base64url');
+  const tag = Buffer.from(tagValue || '', 'base64url');
+  const encrypted = Buffer.from(encryptedValue || '', 'base64url');
+  if (iv.length !== 12 || tag.length !== 16 || !encrypted.length) {
+    throw new Error('Data token kartu tidak valid.');
+  }
+  const decipher = createDecipheriv('aes-256-gcm', PASS_TOKEN_ENCRYPTION_KEY, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+}
+function ensureParticipantAccount(member) {
+  const existing = db.prepare('SELECT id,username FROM ifl_participant_accounts WHERE member_id=?')
+    .get(member.id);
+  if (existing) return { username: existing.username, created: false };
+  const base = participantUsernameBase(member.member_name);
+  let username = base;
+  let suffix = 2;
+  while (db.prepare('SELECT 1 FROM ifl_participant_accounts WHERE username=? COLLATE NOCASE').get(username)) {
+    username = `${base.slice(0, Math.max(1, 79 - String(suffix).length))}.${suffix}`;
+    suffix += 1;
+  }
+  const password = participantInitialPassword(member);
+  db.prepare(`INSERT INTO ifl_participant_accounts(member_id,username,password_hash)
+    VALUES(?,?,?)`).run(member.id, username, bcrypt.hashSync(password, 12));
+  return { username, password, created: true };
+}
+function issueIflPassCard(memberId, issuedByAdminId = null) {
+  const member = db.prepare('SELECT * FROM ifl_members WHERE id=?').get(memberId);
+  if (!member || member.status !== 'active' || !passMemberSourceIsValid(member)) return null;
+  const token = randomBytes(32).toString('base64url');
+  db.prepare(`INSERT INTO ifl_member_cards(
+    member_id,token_hash,token_encrypted,card_enabled,issued_at,issued_by_admin_id
+  ) VALUES(?,?,?,1,CURRENT_TIMESTAMP,?)
+    ON CONFLICT(member_id) DO UPDATE SET token_hash=excluded.token_hash,
+      token_encrypted=excluded.token_encrypted,
+      card_enabled=1,issued_at=CURRENT_TIMESTAMP,
+      issued_by_admin_id=COALESCE(excluded.issued_by_admin_id,ifl_member_cards.issued_by_admin_id)`)
+    .run(memberId, hashPassToken(token), encryptPassToken(token), issuedByAdminId);
+  return `/player-pass?token=${encodeURIComponent(token)}`;
+}
+function ensureIflPassCard(memberId, issuedByAdminId = null) {
+  const member = db.prepare('SELECT * FROM ifl_members WHERE id=?').get(memberId);
+  if (!member || member.status !== 'active' || !passMemberSourceIsValid(member)) return null;
+  const existing = db.prepare('SELECT member_id FROM ifl_member_cards WHERE member_id=?').get(memberId);
+  if (existing) return null;
+  return issueIflPassCard(memberId, issuedByAdminId);
+}
+function syncIflPassMembers() {
+  migrateLegacyParticipantUsernames();
+  const addOrRefresh = db.prepare(`INSERT INTO ifl_members(
+    member_code,member_type,member_name,team_name,team_account_id,source_type,source_id,
+    jersey_number,position,photo_name
+  ) VALUES(?,?,?,?,?,?,?,?,?,?)
+  ON CONFLICT(source_type,source_id) DO UPDATE SET
+    member_type=excluded.member_type,member_name=excluded.member_name,
+    team_name=excluded.team_name,team_account_id=excluded.team_account_id,
+    jersey_number=excluded.jersey_number,position=excluded.position,
+    photo_name=excluded.photo_name,updated_at=CURRENT_TIMESTAMP`);
+  const issuedCards = {};
+  const newAccounts = {};
+  const sync = db.transaction(() => {
+    const players = db.prepare(`SELECT p.id,p.player_name,p.jersey_number,p.position,p.photo_name,
+      p.team_account_id,t.team_name
+      FROM team_account_players p JOIN team_accounts t ON t.id=p.team_account_id
+      WHERE p.verified=1`).all();
+    for (const player of players) {
+      addOrRefresh.run(newIflMemberCode(),'player',player.player_name,player.team_name,
+        player.team_account_id,'team_player',player.id,player.jersey_number,player.position,player.photo_name);
+      const member = db.prepare(`SELECT id FROM ifl_members
+        WHERE source_type='team_player' AND source_id=?`).get(player.id);
+      if (member) {
+        const cardUrl = ensureIflPassCard(member.id);
+        if (cardUrl) issuedCards[member.id] = cardUrl;
+        const account = ensureParticipantAccount({
+          ...player, id: member.id, source_id: player.id,
+          source_type: 'team_player', member_name: player.player_name
+        });
+        if (account.created) newAccounts[member.id] = {
+          member_id: member.id, member_name: player.player_name, team_name: player.team_name,
+          username: account.username, password: account.password
+        };
+      }
+    }
+    const staff = db.prepare(`SELECT s.id,s.staff_name,s.role,s.position,s.photo_name,
+      s.team_account_id,t.team_name
+      FROM team_account_staff s JOIN team_accounts t ON t.id=s.team_account_id`).all();
+    for (const member of staff) {
+      addOrRefresh.run(newIflMemberCode(),member.role === 'Pelatih' ? 'coach' : 'official',
+        member.staff_name,member.team_name,member.team_account_id,'team_staff',member.id,
+        null,member.position,member.photo_name);
+      const passMember = db.prepare(`SELECT id FROM ifl_members
+        WHERE source_type='team_staff' AND source_id=?`).get(member.id);
+      if (passMember) {
+        const cardUrl = ensureIflPassCard(passMember.id);
+        if (cardUrl) issuedCards[passMember.id] = cardUrl;
+        const account = ensureParticipantAccount({
+          ...member, id: passMember.id, source_id: member.id,
+          source_type: 'team_staff', member_name: member.staff_name
+        });
+        if (account.created) newAccounts[passMember.id] = {
+          member_id: passMember.id, member_name: member.staff_name, team_name: member.team_name,
+          username: account.username, password: account.password
+        };
+      }
+    }
+  });
+  sync();
+  return { issuedCards, newAccounts };
+}
+function passMemberSourceIsValid(member) {
+  if (!member) return false;
+  if (member.source_type === 'team_player') {
+    return Boolean(db.prepare('SELECT 1 FROM team_account_players WHERE id=? AND verified=1')
+      .get(member.source_id));
+  }
+  if (member.source_type === 'team_staff') {
+    return Boolean(db.prepare('SELECT 1 FROM team_account_staff WHERE id=?').get(member.source_id));
+  }
+  return member.source_type === 'manual';
+}
+function passMemberByToken(tokenHash) {
+  return db.prepare(`SELECT m.id,m.member_code,m.member_type,m.member_name,m.team_name,
+    m.team_account_id,m.source_type,m.source_id,m.jersey_number,m.position,m.photo_name,m.status,
+    c.card_enabled,c.issued_at
+    FROM ifl_member_cards c JOIN ifl_members m ON m.id=c.member_id
+    WHERE c.token_hash=?`).get(tokenHash);
+}
+function passMemberCategories(member) {
+  const categories = new Map();
+  const addCategory = category => {
+    const categoryKey = normalizeTeamName(category);
+    if (categoryKey && !categories.has(categoryKey)) {
+      categories.set(categoryKey,category.trim());
+    }
+  };
+  const registrations = db.prepare(`SELECT r.event_category
+    FROM participant_registrations r
+    WHERE r.status IN ('pending','approved')
+      AND (r.team_account_id=? OR LOWER(TRIM(r.team_name))=LOWER(TRIM(?)))
+      AND TRIM(r.event_category)<>''
+    ORDER BY r.event_id,r.id`).all(member.team_account_id,member.team_name);
+  for (const registration of registrations) {
+    addCategory(registration.event_category);
+  }
+  const teams = db.prepare(`SELECT t.event_category
+    FROM event_teams t
+    WHERE (t.team_account_id=? OR LOWER(TRIM(t.team_name))=LOWER(TRIM(?)))
+      AND TRIM(t.event_category)<>''
+    ORDER BY t.event_id,t.id`).all(member.team_account_id,member.team_name);
+  for (const team of teams) {
+    addCategory(team.event_category);
+  }
+  return [...categories.values()];
+}
+app.post('/api/participant/login', loginLimiter, (req, res, next) => {
+  syncIflPassMembers();
+  const username = cleanText(req.body?.username, 80);
+  const password = String(req.body?.password ?? '');
+  const account = db.prepare(`SELECT a.id,a.username,a.password_hash,a.auth_version,
+    m.id AS member_id,m.status,m.source_type,m.source_id
+    FROM ifl_participant_accounts a JOIN ifl_members m ON m.id=a.member_id
+    WHERE a.username=? COLLATE NOCASE`).get(username);
+  if (!account || !bcrypt.compareSync(password, account.password_hash) ||
+      !passMemberSourceIsValid(account)) {
+    return apiError(res, 'Username atau password salah, atau roster belum valid.', 401);
+  }
+  req.session.regenerate(error => {
+    if (error) return next(error);
+    req.session.participantAccountId = account.id;
+    req.session.participantAuthVersion = account.auth_version;
+    req.session.participantUsername = account.username;
+    req.session.save(saveError => {
+      if (saveError) return next(saveError);
+      res.set('Cache-Control', 'no-store').json({ ok: true, username: account.username });
+    });
+  });
+});
+app.get('/api/participant/me', requireParticipant, (req, res) => {
+  const account = db.prepare(`SELECT a.username,m.id AS member_id,m.member_code,m.member_name,
+    m.member_type,m.team_name,m.jersey_number,m.position,m.photo_name,m.status,
+    COALESCE(c.card_enabled,0) AS card_enabled
+    FROM ifl_participant_accounts a JOIN ifl_members m ON m.id=a.member_id
+    LEFT JOIN ifl_member_cards c ON c.member_id=m.id
+    WHERE a.id=?`).get(req.session.participantAccountId);
+  if (!account) return apiError(res, 'Akun peserta tidak ditemukan.', 404);
+  res.set('Cache-Control', 'no-store').json({ account });
+});
+app.post('/api/participant/card', requireParticipant, (req, res) => {
+  const account = db.prepare(`SELECT m.id,m.status,m.source_type,m.source_id,
+    c.card_enabled,c.token_hash,c.token_encrypted FROM ifl_participant_accounts a
+    JOIN ifl_members m ON m.id=a.member_id
+    LEFT JOIN ifl_member_cards c ON c.member_id=m.id
+    WHERE a.id=?`).get(req.session.participantAccountId);
+  if (!account || !passMemberSourceIsValid(account)) {
+    return apiError(res, 'Akun peserta atau roster tidak valid.', 409);
+  }
+  if (!account.card_enabled && !account.token_encrypted) {
+    return apiError(res, 'ID Card dinonaktifkan admin. Hubungi admin IFL.', 409);
+  }
+  if (!account.token_encrypted) {
+    const newCardUrl=issueIflPassCard(account.id);
+    if (!newCardUrl) return apiError(res, 'ID Card tidak dapat dibuka.', 409);
+    return res.set('Cache-Control', 'no-store').json({ ok: true, card_url: newCardUrl });
+  }
+  let token;
+  try {
+    token=decryptPassToken(account.token_encrypted);
+  } catch (error) {
+    console.error('Gagal membuka token ID Card peserta:',error);
+    return apiError(res, 'Token ID Card perlu diterbitkan ulang admin.', 409);
+  }
+  if (!validPassToken(token) || hashPassToken(token)!==account.token_hash) {
+    return apiError(res, 'Token ID Card tidak cocok. Minta admin menerbitkan ulang kartu.', 409);
+  }
+  const cardUrl=`/player-pass?token=${encodeURIComponent(token)}`;
+  res.set('Cache-Control', 'no-store').json({ ok: true, card_url: cardUrl });
+});
+app.put('/api/participant/account', requireParticipant, (req, res) => {
+  const currentPassword = String(req.body?.current_password ?? '');
+  const username = cleanText(req.body?.username, 80);
+  const newPassword = String(req.body?.new_password ?? '');
+  if (!currentPassword) return apiError(res, 'Masukkan password saat ini.');
+  if (!username && !newPassword) return apiError(res, 'Isi username atau password baru.');
+  if (username && (username.length < 3 || !/^[A-Za-z0-9._-]+$/.test(username))) {
+    return apiError(res, 'Username harus 3–80 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung.');
+  }
+  if (newPassword && (newPassword.length < 8 || newPassword.length > 200)) {
+    return apiError(res, 'Password baru harus 8–200 karakter.');
+  }
+  const account = db.prepare(`SELECT id,username,password_hash,auth_version
+    FROM ifl_participant_accounts WHERE id=?`).get(req.session.participantAccountId);
+  if (!account || !bcrypt.compareSync(currentPassword, account.password_hash)) {
+    return apiError(res, 'Password saat ini salah.', 401);
+  }
+  const nextUsername = username || account.username;
+  const nextPasswordHash = newPassword ? bcrypt.hashSync(newPassword, 12) : account.password_hash;
+  try {
+    db.prepare(`UPDATE ifl_participant_accounts SET username=?,password_hash=?,
+      auth_version=auth_version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+      .run(nextUsername, nextPasswordHash, account.id);
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return apiError(res, 'Username sudah digunakan peserta lain.', 409);
+    }
+    throw error;
+  }
+  const updated = db.prepare('SELECT auth_version FROM ifl_participant_accounts WHERE id=?').get(account.id);
+  req.session.participantAuthVersion = updated.auth_version;
+  req.session.participantUsername = nextUsername;
+  res.set('Cache-Control', 'no-store').json({ ok: true, username: nextUsername });
+});
+app.post('/api/participant/logout', requireParticipant, (req, res) => {
+  delete req.session.participantAccountId;
+  delete req.session.participantAuthVersion;
+  delete req.session.participantUsername;
+  req.session.save(error => {
+    if (error) return apiError(res, 'Logout gagal. Coba lagi.', 500);
+    res.json({ ok: true });
+  });
+});
+
+app.get('/api/admin/pass', requireAdmin, (req, res) => {
+  const syncResult = syncIflPassMembers();
+  res.set('Cache-Control', 'no-store');
+  const members = db.prepare(`SELECT m.id,m.member_code,m.member_type,m.member_name,m.team_name,
+    m.team_account_id,m.source_type,m.source_id,m.jersey_number,m.position,m.photo_name,m.status,
+    m.created_at,c.card_enabled,c.issued_at,a.username AS account_username,
+    CASE
+      WHEN m.source_type='team_player' AND EXISTS(
+        SELECT 1 FROM team_account_players p WHERE p.id=m.source_id AND p.verified=1
+      ) THEN 1
+      WHEN m.source_type='team_staff' AND EXISTS(
+        SELECT 1 FROM team_account_staff s WHERE s.id=m.source_id
+      ) THEN 1
+      WHEN m.source_type='manual' THEN 1 ELSE 0
+    END AS source_valid
+    FROM ifl_members m LEFT JOIN ifl_member_cards c ON c.member_id=m.id
+    LEFT JOIN ifl_participant_accounts a ON a.member_id=m.id
+    ORDER BY m.member_name COLLATE NOCASE,m.id`).all();
+  const stats = db.prepare(`SELECT COUNT(*) AS total,
+    SUM(CASE WHEN member_type='player' THEN 1 ELSE 0 END) AS players,
+    SUM(CASE WHEN member_type='coach' THEN 1 ELSE 0 END) AS coaches,
+    SUM(CASE WHEN member_type='official' THEN 1 ELSE 0 END) AS officials,
+    SUM(CASE WHEN status='active' THEN 1 ELSE 0 END) AS active
+    FROM ifl_members`).get();
+  res.json({
+    members, stats,
+    new_accounts: Object.values(syncResult.newAccounts)
+  });
+});
+
+app.get('/api/admin/pass/members/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID anggota tidak valid.');
+  const member = db.prepare(`SELECT m.id,m.member_code,m.member_type,m.member_name,m.team_name,
+    m.team_account_id,m.source_type,m.source_id,m.jersey_number,m.position,m.photo_name,
+    m.status,m.created_at,c.card_enabled,c.issued_at,
+    CASE
+      WHEN m.source_type='team_player' AND EXISTS(
+        SELECT 1 FROM team_account_players p WHERE p.id=m.source_id AND p.verified=1
+      ) THEN 1
+      WHEN m.source_type='team_staff' AND EXISTS(
+        SELECT 1 FROM team_account_staff s WHERE s.id=m.source_id
+      ) THEN 1
+      WHEN m.source_type='manual' THEN 1 ELSE 0
+    END AS source_valid
+    FROM ifl_members m LEFT JOIN ifl_member_cards c ON c.member_id=m.id
+    WHERE m.id=?`).get(id);
+  if (!member) return apiError(res, 'Anggota tidak ditemukan.', 404);
+  res.set('Cache-Control','no-store').json({ member });
+});
+
+app.put('/api/admin/pass/members/:id/account', requireAdmin, (req, res) => {
+  const memberId = Number(req.params.id);
+  if (!Number.isInteger(memberId) || memberId < 1) return apiError(res, 'ID anggota tidak valid.');
+  const username = String(req.body?.username ?? '').trim();
+  const password = String(req.body?.password ?? '');
+  if (username.length < 3 || username.length > 80 || !/^[A-Za-z0-9._-]+$/.test(username)) {
+    return apiError(res, 'Username harus 3–80 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung.');
+  }
+  if (password && (password.length < 8 || password.length > 200)) {
+    return apiError(res, 'Password baru harus 8–200 karakter.');
+  }
+
+  const member = db.prepare('SELECT * FROM ifl_members WHERE id=?').get(memberId);
+  if (!member || member.status !== 'active' || !passMemberSourceIsValid(member)) {
+    return apiError(res, 'Anggota tidak aktif atau roster belum diverifikasi.', 409);
+  }
+  const account = db.prepare('SELECT id,username,password_hash FROM ifl_participant_accounts WHERE member_id=?')
+    .get(memberId);
+  if (!account) return apiError(res, 'Akun peserta belum dibuat.', 404);
+  if (account.username === username && !password) {
+    return apiError(res, 'Username atau password baru harus diubah.');
+  }
+  const passwordHash = password ? bcrypt.hashSync(password, 12) : account.password_hash;
+  try {
+    db.prepare(`UPDATE ifl_participant_accounts SET username=?,password_hash=?,
+      auth_version=auth_version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+      .run(username, passwordHash, account.id);
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return apiError(res, 'Username sudah digunakan peserta lain.', 409);
+    }
+    throw error;
+  }
+  res.set('Cache-Control', 'no-store').json({ ok: true, username });
+});
+
+app.post('/api/admin/pass/members/:id/account/reset', requireAdmin, (req, res) => {
+  const memberId = Number(req.params.id);
+  if (!Number.isInteger(memberId) || memberId < 1) return apiError(res, 'ID anggota tidak valid.');
+  const member = db.prepare('SELECT * FROM ifl_members WHERE id=?').get(memberId);
+  if (!member || member.status !== 'active' || !passMemberSourceIsValid(member)) {
+    return apiError(res, 'Anggota tidak aktif atau roster belum diverifikasi.', 409);
+  }
+  const account = ensureParticipantAccount(member);
+  const password = participantInitialPassword(member);
+  db.prepare(`UPDATE ifl_participant_accounts
+    SET password_hash=?,auth_version=auth_version+1,updated_at=CURRENT_TIMESTAMP
+    WHERE member_id=?`).run(bcrypt.hashSync(password, 12), memberId);
+  const current = db.prepare('SELECT username FROM ifl_participant_accounts WHERE member_id=?')
+    .get(memberId);
+  res.set('Cache-Control', 'no-store').json({
+    ok: true, username: current.username, password,
+    created: account.created
+  });
+});
+
+app.post('/api/admin/pass/members', requireAdmin, (req, res) => {
+  const memberType = cleanText(req.body?.member_type, 20);
+  const memberName = capitalizeWords(req.body?.member_name, 100);
+  const teamAccountId = req.body?.team_account_id ? Number(req.body.team_account_id) : null;
+  const teamNameInput = capitalizeWords(req.body?.team_name, 100);
+  const jerseyValue = req.body?.jersey_number;
+  const jerseyNumber = jerseyValue === undefined || jerseyValue === '' ? null : Number(jerseyValue);
+  const position = capitalizeWords(req.body?.position, 60);
+  if (!['player','coach','official'].includes(memberType) || !memberName) {
+    return apiError(res, 'Nama dan role anggota yang valid wajib diisi.');
+  }
+  if (teamAccountId !== null && (!Number.isInteger(teamAccountId) || teamAccountId < 1)) {
+    return apiError(res, 'Tim yang dipilih tidak valid.');
+  }
+  const team = teamAccountId === null ? null :
+    db.prepare('SELECT id,team_name FROM team_accounts WHERE id=?').get(teamAccountId);
+  if (teamAccountId !== null && !team) return apiError(res, 'Tim tidak ditemukan.', 404);
+  const teamName = team?.team_name || teamNameInput;
+  if (!teamName) return apiError(res, 'Nama tim wajib diisi.');
+  if (memberType === 'player' && jerseyNumber !== null &&
+      (!Number.isInteger(jerseyNumber) || jerseyNumber < 0 || jerseyNumber > 9999)) {
+    return apiError(res, 'Nomor punggung harus berupa angka 0–9999.');
+  }
+  try {
+    const result = db.prepare(`INSERT INTO ifl_members(
+      member_code,member_type,member_name,team_name,team_account_id,source_type,
+      jersey_number,position
+      ) VALUES(?,?,?,?,?,'manual',?,?)`).run(
+      newIflMemberCode(),memberType,memberName,teamName,team?.id || null,
+      jerseyNumber,position
+    );
+    const id = Number(result.lastInsertRowid);
+    const cardUrl = ensureIflPassCard(id, req.session.adminId);
+    const account = ensureParticipantAccount({
+      id, member_name: memberName, team_name: teamName, source_type: 'manual'
+    });
+    res.status(201).json({
+      ok: true, id,
+      ...(cardUrl ? { card_url: cardUrl } : {}),
+      participant_account: { username: account.username, password: account.password }
+    });
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') return apiError(res, 'Gagal membuat ID anggota unik. Silakan coba kembali.', 409);
+    throw error;
+  }
+});
+
+app.put('/api/admin/pass/members/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID anggota tidak valid.');
+  const member = db.prepare('SELECT * FROM ifl_members WHERE id=?').get(id);
+  if (!member) return apiError(res, 'Anggota tidak ditemukan.', 404);
+  const status = req.body?.status ?? member.status;
+  if (!['active','inactive'].includes(status)) return apiError(res, 'Status anggota tidak valid.');
+  const hasEditableFields = ['member_name','member_type','team_name','jersey_number','position']
+    .some(field => Object.prototype.hasOwnProperty.call(req.body || {},field));
+  if (hasEditableFields && member.source_type !== 'manual') {
+    return apiError(res, 'Data roster terhubung harus diedit melalui menu Tim & Pemain.', 409);
+  }
+  const name = hasEditableFields ? capitalizeWords(req.body?.member_name,100) : member.member_name;
+  const memberType = hasEditableFields ? cleanText(req.body?.member_type,20) : member.member_type;
+  const teamName = hasEditableFields ? capitalizeWords(req.body?.team_name,100) : member.team_name;
+  const position = hasEditableFields ? capitalizeWords(req.body?.position,60) : member.position;
+  const numberValue = hasEditableFields ? req.body?.jersey_number : member.jersey_number;
+  const jerseyNumber = numberValue === '' || numberValue === null || numberValue === undefined
+    ? null : Number(numberValue);
+  if (hasEditableFields && (!name || !teamName || !['player','coach','official'].includes(memberType) ||
+      (jerseyNumber !== null && (!Number.isInteger(jerseyNumber) || jerseyNumber < 0 || jerseyNumber > 9999)))) {
+    return apiError(res, 'Data anggota tidak valid.');
+  }
+  db.prepare(`UPDATE ifl_members SET member_name=?,member_type=?,team_name=?,jersey_number=?,
+    position=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+    .run(name,memberType,teamName,jerseyNumber,position,status,id);
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/pass/members/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID anggota tidak valid.');
+  const result = db.prepare(`UPDATE ifl_members
+    SET status='inactive',updated_at=CURRENT_TIMESTAMP WHERE id=?`).run(id);
+  if (!result.changes) return apiError(res, 'Anggota tidak ditemukan.', 404);
+  res.json({ ok: true, message: 'Anggota dinonaktifkan; riwayat akses tetap disimpan.' });
+});
+
+app.put('/api/admin/pass/members/:id/photo', requireAdmin, rosterPhotoLimiter, express.raw({
+  type: ['image/png','image/jpeg','image/webp'],
+  limit: '2mb'
+}), async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID anggota tidak valid.');
+  const image = logoContentTypes.get(req.get('content-type'));
+  if (!Buffer.isBuffer(req.body) || !req.body.length || !image || !image.signature(req.body)) {
+    return apiError(res, 'File foto tidak valid. Gunakan PNG, JPG, atau WEBP.');
+  }
+  const member = db.prepare(`SELECT photo_name,source_type FROM ifl_members WHERE id=?`).get(id);
+  if (!member) return apiError(res, 'Anggota tidak ditemukan.', 404);
+  if (member.source_type !== 'manual') {
+    return apiError(res, 'Foto anggota roster harus diubah melalui menu Tim & Pemain.', 409);
+  }
+  const filename = `${randomUUID()}.${image.extension}`;
+  try {
+    await fs.promises.writeFile(path.join(TEAM_LOGOS_DIR,filename),req.body,{flag:'wx'});
+    db.prepare(`UPDATE ifl_members SET photo_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+      .run(filename,id);
+  } catch (error) {
+    try { await removeStoredLogo(filename); } catch (cleanupError) { console.error(cleanupError); }
+    return next(error);
+  }
+  if (member.photo_name) await removeLogoIfUnused(member.photo_name);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/pass/members/:id/card', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID anggota tidak valid.');
+  const member = db.prepare('SELECT * FROM ifl_members WHERE id=?').get(id);
+  if (!member) return apiError(res, 'Anggota tidak ditemukan.', 404);
+  if (member.status !== 'active' || !passMemberSourceIsValid(member)) {
+    return apiError(res, 'Anggota tidak aktif atau roster belum diverifikasi.', 409);
+  }
+  const cardUrl = issueIflPassCard(id, req.session.adminId);
+  if (!cardUrl) return apiError(res, 'ID Card tidak dapat diterbitkan.', 409);
+  res.set('Cache-Control','no-store').json({
+    ok: true, card_url: cardUrl
+  });
+});
+
+app.put('/api/admin/pass/members/:id/card', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const enabled = req.body?.enabled;
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID anggota tidak valid.');
+  if (typeof enabled !== 'boolean') return apiError(res, 'Status kartu tidak valid.');
+  const result = db.prepare('UPDATE ifl_member_cards SET card_enabled=? WHERE member_id=?')
+    .run(enabled ? 1 : 0,id);
+  if (!result.changes) return apiError(res, 'Kartu anggota belum diterbitkan.', 404);
+  res.json({ ok: true });
+});
+
+app.get('/api/pass/card/:token', async (req, res, next) => {
+  const token = req.params.token;
+  if (!validPassToken(token)) return apiError(res, 'Tautan kartu tidak valid.', 404);
+  const member = passMemberByToken(hashPassToken(token));
+  if (!member ||
+      !passMemberSourceIsValid(member)) {
+    return apiError(res, 'Tautan kartu tidak valid atau sudah dicabut.', 404);
+  }
+  try {
+    const qr = await QRCode.toDataURL(token,{errorCorrectionLevel:'M',margin:1,width:360,
+      color:{dark:'#101d38',light:'#ffffff'}});
+    res.set('Cache-Control','private, no-store');
+    res.set('Referrer-Policy','no-referrer');
+    res.json({
+      member: {
+        member_code:member.member_code,member_type:member.member_type,
+        member_name:member.member_name,team_name:member.team_name,
+        jersey_number:member.jersey_number,position:member.position,
+        categories:passMemberCategories(member),
+        status:member.status,card_enabled:Boolean(member.card_enabled),
+        source_valid:passMemberSourceIsValid(member),
+        photo_url:storedLogoName(member.photo_name)
+          ? `/api/pass/card/${encodeURIComponent(token)}/photo` : null
+      },
+      qr
+    });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/pass/card/:token/photo', (req, res) => {
+  const token = req.params.token;
+  if (!validPassToken(token)) return apiError(res, 'Tautan kartu tidak valid.', 404);
+  const member = passMemberByToken(hashPassToken(token));
+  if (!member ||
+      !passMemberSourceIsValid(member) || !storedLogoName(member.photo_name)) {
+    return apiError(res, 'Foto kartu tidak tersedia.', 404);
+  }
+  res.set('Cache-Control','private, no-store');
+  res.set('X-Content-Type-Options','nosniff');
+  res.sendFile(path.join(TEAM_LOGOS_DIR,member.photo_name));
+});
+
+app.get(['/register', '/register.html'], requireLinkRegistration, (req, res, next) => next());
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 app.get('/event/:id', (req, res) => res.sendFile(path.join(__dirname, 'public', 'event.html')));
+app.get(['/login-tim', '/akun-tim'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'team.html')));
+app.get('/tim', (req, res) => res.sendFile(path.join(__dirname, 'public', 'team-directory.html')));
 app.get('/daftar/:token', (req, res) => {
+  if (!LINK_REGISTRATION_ENABLED) return res.status(404).send('Pendaftaran tim lewat link sudah dinonaktifkan.');
   if (!/^[a-f0-9]{48}$/.test(String(req.params.token || ''))) return res.status(404).send('Link pendaftaran tidak ditemukan.');
   res.set('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'register.html'));
@@ -2131,4 +5222,9 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Terjadi kesalahan server. Periksa log aplikasi.' });
 });
 
-app.listen(PORT, () => console.log(`IFL Event website aktif di http://localhost:${PORT}`));
+clearLinkRegistrationData()
+  .then(() => app.listen(PORT, () => console.log(`IFL Event website aktif di http://localhost:${PORT}`)))
+  .catch(error => {
+    console.error('Gagal menghapus data pendaftaran tim lewat link:', error);
+    process.exit(1);
+  });

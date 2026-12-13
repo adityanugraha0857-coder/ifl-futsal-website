@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080808">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Akun Tim — IFL Event</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/nav.css">
+  <link rel="stylesheet" href="/rosters.css?v=12">
+  <script src="/image-processing.js" defer></script>
+  <script src="/team.js?v=20" defer></script>
+  <script src="/team-nav.js" defer></script>
+</head>
+<body class="registration-body">
+  <div class="topline"></div>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="IFL Event beranda">
+      <img src="/assets/ifl-event-logo.jpeg" alt="Logo IFL Event">
+      <span><b>IFL <i>EVENT</i></b><small>FUTSAL • COMMUNITY • COMPETITION</small></span>
+    </a>
+    <button class="menu-toggle" id="menuToggle" aria-label="Buka menu" aria-expanded="false">☰</button>
+    <nav id="mainNav">
+      <a href="/#event">Event</a>
+      <a href="/#academy">Academy</a>
+      <a href="/tim">Tim</a>
+      <a href="/#kontak">Kontak</a>
+      <a href="/akun-peserta">ID CARD</a>
+      <a class="nav-login-link" id="teamLoginNav" href="/login-tim">LOGIN <span aria-hidden="true">↗</span></a>
+      <a class="nav-login-link" id="teamProfileNav" href="/login-tim" hidden>PROFIL <span aria-hidden="true">↗</span></a>
+      <button class="nav-logout-link" id="teamLogoutNav" type="button" hidden>KELUAR ↗</button>
+    </nav>
+  </header>
+  <main class="registration-shell team-account-shell">
+    <div id="teamLoading" class="team-load-status" role="status">
+      <p>Memuat profil tim...</p>
+      <button id="teamRetryLoad" class="team-text-button" type="button" hidden>Coba lagi</button>
+    </div>
+    <section id="authView" class="team-account-layout" hidden>
+      <div class="team-hero-side">
+        <p class="eyebrow"><span class="live-dot"></span> IFL EVENT · TEAM CLUBHOUSE</p>
+        <h1>SATU TIM.<br><span>SATU IDENTITAS.</span></h1>
+        <p class="team-hero-copy">Satu tempat untuk merapikan profil, mengenalkan skuad, dan menunjukkan orang-orang di balik tim kamu.</p>
+        <div class="team-hero-art" aria-label="IFL Event team clubhouse">
+          <div class="team-art-orbit"></div>
+          <div class="team-hero-logo"><img src="/assets/ifl-event-logo.jpeg" alt="Logo IFL Event"></div>
+          <span class="team-art-index">IFL / 26</span>
+          <span class="team-art-label">BUILT FOR THE GAME</span>
+          <div class="team-art-card"><span>TEAM PROFILE</span><strong>READY TO PLAY.</strong><small>YOUR SQUAD, YOUR STORY.</small></div>
+        </div>
+        <div class="team-feature-strip">
+          <div><b>01</b><span>PROFIL TIM</span></div>
+          <div><b>02</b><span>PEMAIN & STAF</span></div>
+          <div><b>03</b><span>DIREKTORI IFL</span></div>
+        </div>
+      </div>
+      <section id="authCard" class="team-auth-card">
+        <div class="team-auth-heading"><p class="eyebrow">WELCOME TO THE CLUB</p><h2>MASUK KE<br><span>CLUBHOUSE.</span></h2><p>Kelola identitas timmu di IFL Event.</p></div>
+        <form id="teamLoginForm">
+        <div class="form-field"><label for="loginUsername">USERNAME</label><input id="loginUsername" name="username" type="text" required maxlength="254" autocomplete="username" placeholder="username"><small class="password-hint">Akun dibuat oleh admin. Jika belum punya akun atau lupa password, hubungi admin.</small></div>
+          <div class="form-field"><label for="loginPassword">PASSWORD</label><input id="loginPassword" name="password" type="password" required autocomplete="current-password" enterkeyhint="go"><small class="password-hint">Tekan Enter untuk masuk.</small></div>
+          <button class="admin-btn" type="submit">LOGIN AKUN TIM ↗</button>
+          <p class="form-message" id="loginMessage" role="status"></p>
+        </form>
+        <div id="teamAuthFooter" class="team-auth-footer">
+          <p class="team-auth-note">Belum memiliki akun? Hubungi admin penyelenggara. Pendaftaran event memakai link resmi panitia setelah login.</p>
+        </div>
+      </section>
+    </section>
+    <section id="teamDashboard" class="team-dashboard" hidden>
+      <div class="team-dashboard-cover">
+        <p class="eyebrow"><span class="live-dot"></span> TEAM CONTROL ROOM</p>
+        <h1>RUANG <span>TIM.</span></h1>
+        <p>Profil tim, pemain, dan staf dalam satu tempat.</p>
+      </div>
+      <div class="team-dashboard-content">
+        <section id="teamProfileView" class="team-profile-view">
+          <div class="team-dashboard-heading">
+            <div><p class="eyebrow">PROFIL TIM</p><h2>PROFIL TIM</h2></div>
+            <div class="team-dashboard-actions">
+              <button id="openTeamRegistration" class="admin-btn" type="button">DAFTAR TURNAMEN ↗</button>
+              <button id="openTeamManage" class="admin-btn secondary" type="button">MANAGE TIM ↗</button>
+            </div>
+          </div>
+          <div id="teamProfileContent"></div>
+        </section>
+        <section id="teamTournamentView" class="team-manage-view team-tournament-view" hidden>
+          <div class="team-dashboard-heading">
+            <div><p class="eyebrow">PENDAFTARAN KOMPETISI</p><h2>DAFTAR <span>TURNAMEN</span></h2></div>
+            <button id="backFromTeamRegistration" class="admin-btn secondary" type="button">← PROFIL TIM</button>
+          </div>
+          <div class="team-registration-intro">
+            <span class="team-registration-intro-mark" aria-hidden="true">IFL</span>
+            <div><strong>Skuad siap bertanding?</strong><p>Pilih turnamen dan kategori, lalu susun roster dari profil tim. Roster akan langsung masuk ke daftar peserta.</p></div>
+          </div>
+          <p id="teamRegistrationLogoWarning" class="form-message error" hidden>Unggah logo tim di menu Manage Tim sebelum mendaftar.</p>
+          <form id="teamEventRegistrationForm">
+            <section class="team-registration-selection">
+              <div class="team-registration-section-heading"><span>01</span><div><p class="eyebrow">LANGKAH PERTAMA</p><h3>Pilih turnamen &amp; kategori</h3></div></div>
+              <div class="team-registration-selectors">
+                <div class="form-field"><label for="teamRegistrationEvent">TURNAMEN YANG SEDANG DIBUKA</label><select id="teamRegistrationEvent" required><option value="">Memuat turnamen...</option></select></div>
+                <div class="form-field"><label for="teamRegistrationCategory">KATEGORI PERTANDINGAN</label><select id="teamRegistrationCategory" required disabled><option value="">Pilih turnamen terlebih dahulu</option></select></div>
+              </div>
+              <p id="teamRegistrationEventDetails" class="team-registration-event-details" hidden></p>
+              <p id="teamRegistrationYearRule" class="team-registration-year-rule" role="status">Pilih turnamen dan kategori untuk melihat syarat pemain.</p>
+            </section>
+            <div class="team-registration-section-heading team-registration-roster-title"><span>02</span><div><p class="eyebrow">LANGKAH KEDUA</p><h3>Pilih roster pertandingan</h3><p>Pemain yang tidak memenuhi batas tahun lahir akan otomatis dinonaktifkan.</p></div></div>
+            <div class="team-roster-columns team-registration-roster-columns">
+              <section class="team-roster-panel team-registration-roster-panel">
+                <div class="team-registration-list-heading"><div><p class="eyebrow">SQUAD</p><h2>PEMAIN</h2></div><span id="teamRegistrationPlayerCount" class="team-registration-selection-count">0 dipilih</span></div>
+                <label class="team-registration-search"><span class="sr-only">Cari pemain</span><input id="teamRegistrationPlayerSearch" type="search" placeholder="Cari nama atau nomor punggung..." autocomplete="off"></label>
+                <div id="teamRegistrationPlayers" class="team-registration-choice-list"></div>
+                <p id="teamRegistrationPlayerNoResults" class="team-registration-empty" hidden>Tidak ada pemain yang cocok.</p>
+              </section>
+              <section class="team-roster-panel team-registration-roster-panel">
+                <div class="team-registration-list-heading"><div><p class="eyebrow">COACHING STAFF</p><h2>PELATIH &amp; OFISIAL</h2></div><span id="teamRegistrationStaffCount" class="team-registration-selection-count">0 dipilih</span></div>
+                <label class="team-registration-search"><span class="sr-only">Cari pelatih atau ofisial</span><input id="teamRegistrationStaffSearch" type="search" placeholder="Cari pelatih atau ofisial..." autocomplete="off"></label>
+                <div id="teamRegistrationStaff" class="team-registration-choice-list"></div>
+                <p id="teamRegistrationStaffNoResults" class="team-registration-empty" hidden>Tidak ada staf yang cocok.</p>
+              </section>
+            </div>
+            <section class="team-registration-readiness" aria-label="Persyaratan pendaftaran">
+              <div class="team-registration-section-heading"><span>03</span><div><p class="eyebrow">CEK PERSYARATAN</p><h3>Siap dikirim?</h3></div></div>
+              <ul id="teamRegistrationRequirements"></ul>
+            </section>
+            <button class="admin-btn team-registration-submit" id="submitTeamEventRegistration" type="submit">KIRIM PENDAFTARAN ↗</button>
+            <p class="form-message" id="teamEventRegistrationMessage" role="status"></p>
+          </form>
+        </section>
+        <section id="teamManageView" class="team-manage-view" hidden>
+          <div class="team-dashboard-heading">
+            <div><p class="eyebrow">PENGATURAN TIM</p><h2>MANAGE TEAM</h2></div>
+            <button id="backToTeamProfile" class="admin-btn secondary" type="button">← PROFIL TIM</button>
+          </div>
+          <p class="password-hint">Atur identitas tim dan kelola pemain, pelatih, serta ofisial.</p>
+          <div class="team-manage-grid">
+            <form id="teamProfileForm" class="team-profile-form">
+              <div class="form-field"><label for="profileTeamName">NAMA TIM</label><input id="profileTeamName" required maxlength="100"><small class="password-hint">Gunakan huruf dan spasi saja, tanpa angka atau simbol.</small></div>
+              <div class="form-field"><label for="profileTeamType">TEAM TYPE</label><select id="profileTeamType"><option value="Club">CLUB</option><option value="Student">STUDENT</option></select></div>
+              <button class="admin-btn" type="submit">SIMPAN PROFIL TIM</button>
+              <p class="form-message" id="profileMessage" role="status"></p>
+            </form>
+            <form id="teamLogoForm" class="team-profile-form">
+              <div class="form-field"><label for="profileTeamLogo">LOGO TIM (PNG, JPG, WEBP)</label><input id="profileTeamLogo" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" required><small class="password-hint">Maksimal 1 MB. Background polos diproses otomatis dan logo ditampilkan di atas latar hitam.</small></div>
+              <button class="admin-btn secondary" type="submit">UNGGAH LOGO</button>
+              <p class="form-message" id="logoMessage" role="status"></p>
+            </form>
+          </div>
+          <form id="teamUsernameForm" class="team-email-form">
+            <div class="form-field"><label for="profileTeamUsername">USERNAME BARU</label><input id="profileTeamUsername" required maxlength="254" autocomplete="username"><small class="password-hint">Username dapat dipakai untuk login. Konfirmasikan perubahan dengan password saat ini.</small></div>
+            <div class="form-field"><label for="teamUsernameCurrentPassword">PASSWORD SAAT INI</label><input id="teamUsernameCurrentPassword" type="password" required autocomplete="current-password"></div>
+            <button class="admin-btn secondary" type="submit">GANTI USERNAME</button>
+            <p class="form-message" id="usernameMessage" role="status"></p>
+          </form>
+          <form id="teamPasswordForm" class="team-email-form">
+            <div class="form-field"><label for="teamCurrentPassword">PASSWORD SAAT INI</label><input id="teamCurrentPassword" type="password" required autocomplete="current-password"></div>
+            <div class="form-field"><label for="teamNewPassword">PASSWORD BARU</label><input id="teamNewPassword" type="password" required minlength="12" maxlength="200" autocomplete="new-password"><small class="password-hint">Minimal 12 karakter. Perangkat lain akan diminta login kembali.</small></div>
+            <div class="form-field"><label for="teamConfirmPassword">KONFIRMASI PASSWORD BARU</label><input id="teamConfirmPassword" type="password" required minlength="12" maxlength="200" autocomplete="new-password"></div>
+            <button class="admin-btn secondary" type="submit">GANTI PASSWORD</button>
+            <p class="form-message" id="teamPasswordMessage" role="status"></p>
+          </form>
+          <div class="team-roster-columns">
+            <section class="team-roster-panel">
+              <h2>PEMAIN <span id="playerCount"></span></h2>
+              <form id="playerForm">
+                <input id="playerEditId" type="hidden">
+                <div class="admin-form-grid">
+                  <div class="form-field"><label for="playerName">NAMA PEMAIN</label><input id="playerName" required maxlength="100"></div>
+                  <div class="form-field"><label for="playerNumber">NOMOR PUNGGUNG</label><input id="playerNumber" type="number" min="0" max="9999" required></div>
+                  <div class="form-field"><label for="playerPosition">POSISI</label><input id="playerPosition" required maxlength="60" placeholder="Kiper, anchor, flank..."></div>
+                  <div class="form-field"><label for="playerBirthPlace">TEMPAT LAHIR</label><input id="playerBirthPlace" required maxlength="100"></div>
+                  <div class="form-field"><label for="playerBirthDate">TANGGAL LAHIR</label><input id="playerBirthDate" type="date" required></div>
+                  <div class="form-field"><label for="playerNik">NIK</label><input id="playerNik" inputmode="numeric" pattern="[0-9]{16}" minlength="16" maxlength="16" required autocomplete="off"><small class="password-hint">16 digit; hanya dapat dilihat tim pemilik dan admin.</small></div>
+                  <div class="form-field full"><label for="playerPhoto">FOTO PEMAIN</label><input id="playerPhoto" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" required><small class="password-hint" id="playerPhotoHint">PNG, JPG, atau WEBP maksimal 2 MB. Pemain baru otomatis berstatus belum diverifikasi.</small></div>
+                </div>
+                <button class="admin-btn secondary" id="playerSubmitButton" type="submit">+ TAMBAH PEMAIN</button>
+                <button class="admin-btn secondary" id="cancelPlayerEdit" type="button" hidden>BATAL EDIT</button>
+                <p class="form-message" id="playerMessage" role="status"></p>
+              </form>
+              <div id="playerList" class="team-member-list"></div>
+            </section>
+            <section class="team-roster-panel">
+              <h2>PELATIH &amp; OFISIAL <span id="staffCount"></span></h2>
+              <form id="staffForm">
+                <input id="staffEditId" type="hidden">
+                <div class="admin-form-grid">
+                  <div class="form-field"><label for="staffName">NAMA STAF</label><input id="staffName" required maxlength="100"></div>
+                  <div class="form-field"><label for="staffRole">PERAN</label><select id="staffRole"><option>Pelatih</option><option>Ofisial</option></select></div>
+                  <div class="form-field full"><label for="staffPosition">JABATAN</label><input id="staffPosition" required maxlength="60" placeholder="Pelatih kepala, manajer..."></div>
+                  <div class="form-field full"><label for="staffPhoto" id="staffPhotoLabel">FOTO STAF *</label><input id="staffPhoto" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" required><small class="password-hint" id="staffPhotoHint">PNG, JPG, atau WEBP maksimal 2 MB.</small></div>
+                </div>
+                <button class="admin-btn secondary" id="staffSubmitButton" type="submit">+ TAMBAH STAF</button>
+                <button class="admin-btn secondary" id="cancelStaffEdit" type="button" hidden>BATAL EDIT</button>
+                <p class="form-message" id="staffMessage" role="status"></p>
+              </form>
+              <div id="staffList" class="team-member-list"></div>
+            </section>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <dialog class="player-profile-dialog" id="teamPlayerProfileDialog" aria-labelledby="teamPlayerProfileName">
+    <button class="dialog-close" id="closeTeamPlayerProfile" type="button" aria-label="Tutup profil pemain">×</button>
+    <div id="teamPlayerProfileContent"></div>
+  </dialog>
+  <dialog class="team-confirm-dialog" id="teamDeleteConfirmDialog" aria-labelledby="teamDeleteConfirmTitle">
+    <button class="dialog-close" id="closeTeamDeleteConfirm" type="button" aria-label="Tutup konfirmasi">×</button>
+    <p class="eyebrow">KONFIRMASI PENGHAPUSAN</p>
+    <h2 id="teamDeleteConfirmTitle">Hapus data?</h2>
+    <p id="teamDeleteConfirmText">Data yang dihapus tidak dapat dipulihkan.</p>
+    <div class="team-confirm-actions">
+      <button class="admin-btn secondary" id="cancelTeamDelete" type="button">BATAL</button>
+      <button class="admin-btn delete" id="confirmTeamDelete" type="button">YA, HAPUS</button>
+    </div>
+  </dialog>
+  <footer class="site-footer"><a class="footer-brand" href="/">IFL<span>EVENT</span></a><p>BUILT FOR THE GAME. ROOTED IN THE COMMUNITY.</p><span>© <span id="year"></span> IFL Event × Proton Academy Pontianak</span></footer>
+</body>
+</html>

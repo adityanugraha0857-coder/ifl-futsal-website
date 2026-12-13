@@ -1,0 +1,219 @@
+*,*::before,*::after{box-sizing:border-box}
+.pass-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:0 0 15px}
+.pass-stat{min-width:0;padding:13px;border:1px solid #263a5c;border-radius:9px;background:linear-gradient(145deg,#13213b,#0d1729)}
+.pass-stat span{display:block;color:#aabbd7;font-size:8px;font-weight:800;letter-spacing:.65px}
+.pass-stat strong{display:block;margin-top:5px;color:#fff;font:800 25px/.95 "Saira Condensed",sans-serif}
+.pass-admin-card{margin-bottom:14px}
+.pass-filter-row{display:grid;grid-template-columns:minmax(0,1fr) 170px 170px;gap:8px;margin:14px 0}
+.pass-filter-row input,.pass-filter-row select,.pass-access-add select{min-width:0;min-height:40px;padding:8px 10px;border:1px solid #343a48;border-radius:6px;background:#111720;color:#fff}
+.pass-table{min-width:800px}
+.pass-member-cell{display:flex;align-items:center;gap:9px;min-width:160px}
+.pass-member-cell>span:last-child{display:grid;gap:3px}
+.pass-member-cell b{color:#f5f7fb}
+.pass-member-cell small,.pass-cell-sub{display:block;color:#a6afbf;font-size:9px}
+.pass-member-thumb{display:grid;width:38px;height:44px;flex:0 0 38px;place-items:center;overflow:hidden;border:1px solid #425675;border-radius:5px;background:#17243a;color:#c2d2ec;font-size:10px;font-weight:800}
+.pass-member-thumb img{width:100%;height:100%;object-fit:cover}
+.pass-status{display:inline-flex;flex-direction:column;gap:2px;max-width:180px;padding:4px 7px;border:1px solid #5b3e3a;border-radius:6px;background:rgba(159,59,48,.1);color:#ffb1a7;font-size:8px;font-weight:800;line-height:1.35}
+.pass-status.enabled{border-color:#2b654f;background:rgba(39,136,97,.1);color:#94e6bf}
+.pass-status.disabled{border-color:#5b3e3a;background:rgba(159,59,48,.1);color:#ffb1a7}
+.pass-status small{font-size:8px;font-weight:600}
+.pass-actions{min-width:190px;flex-wrap:wrap}
+.pass-actions .mini-btn,.pass-export-link{min-height:30px;padding:6px 8px;font-size:8px}
+.pass-empty{padding:18px!important;color:#9da6b6;text-align:center}
+.pass-link-notice{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;margin-top:12px;padding:12px;border:1px solid #456a9c;border-radius:8px;background:#101e34;color:#dce7f8;font-size:10px}
+.pass-link-notice a,.pass-scanner-link{color:#a7c7ff;font-size:9px;font-weight:900;letter-spacing:.55px}
+.pass-link-notice[hidden],.pass-teams-grid[hidden],.pass-team-detail[hidden],#participantCardLink[hidden]{display:none}
+.pass-account-credentials{grid-template-columns:minmax(0,1fr) auto;white-space:pre-line}
+.pass-teams-grid{margin:12px 0}
+.pass-team-card{min-height:145px}
+.pass-team-detail .admin-team-detail-heading h2{margin:2px 0!important;color:#fff;font:900 28px/1 var(--display);text-transform:uppercase}
+.pass-team-detail .admin-team-detail-heading small{color:#a8a293;font-size:9px}
+.pass-team-detail .pass-filter-row{margin-top:16px}
+.pass-toggle{display:flex;align-items:center;gap:9px;min-height:40px;color:#e3e7ed;font-size:10px;font-weight:700}
+.pass-toggle input{width:18px;height:18px;accent-color:#2874c9}
+.pass-access-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:16px 0 12px}
+.pass-access-add button{min-height:40px}
+.pass-gate-user-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:10px;margin:14px 0}
+.pass-gate-user-form .form-field{margin:0}
+.pass-scanner-link{display:inline-flex;margin-top:12px;padding:11px 13px;border:1px solid #456a9c;border-radius:7px}
+.pass-detail-dialog{width:min(720px,calc(100% - 28px))}
+.pass-detail-profile{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:14px;padding:13px;border:1px solid #33425a;border-radius:9px;background:#111720}
+.pass-detail-profile>div:last-child{display:grid;gap:4px}
+.pass-detail-profile strong{color:#fff;font-size:15px}
+.pass-detail-profile small{color:#afb8c7;font-size:9px}
+.pass-detail-photo{display:grid;width:104px;height:120px;place-items:center;overflow:hidden;border:1px solid #465878;border-radius:7px;background:#1a2b47;color:#d4e0f3;font:800 22px "Saira Condensed",sans-serif}
+.pass-detail-photo img{width:100%;height:100%;object-fit:cover}
+.pass-detail-dialog h3{margin:18px 0 7px!important;color:#dfe8f6;font:800 19px "Saira Condensed",sans-serif}
+.pass-detail-dialog h3:before{display:none!important}
+.pass-detail-list{display:grid;gap:6px;max-height:210px;overflow:auto}
+.pass-detail-list>div{display:grid;gap:3px;padding:9px;border:1px solid #303a4b;border-radius:6px;background:#141a24}
+.pass-detail-list b{color:#f2f4f8;font-size:10px}
+.pass-detail-list small{color:#aab3c2;font-size:8px}
+.digital-pass-card{position:relative;isolation:isolate;overflow:hidden;width:min(760px,100%);margin:0 auto;border:1px solid #d4ae55;border-radius:22px;background:#090908;color:#f8f2df;box-shadow:0 26px 72px rgba(0,0,0,.5),0 0 36px rgba(212,174,85,.12)}
+.digital-pass-card:before,.digital-pass-card:after{position:absolute;z-index:-1;pointer-events:none;content:""}
+.digital-pass-card:before{inset:0;background:radial-gradient(ellipse at 10% 62%,rgba(190,139,39,.2),transparent 40%),radial-gradient(ellipse at 95% 100%,rgba(213,166,63,.15),transparent 35%),linear-gradient(135deg,#17140d 0%,#090908 46%,#17130b 100%)}
+.digital-pass-card:after{top:0;right:-160px;width:340px;height:500px;transform:skewX(-38deg);border-left:1px solid rgba(232,195,107,.25);border-right:1px solid rgba(232,195,107,.12);background:linear-gradient(90deg,transparent,rgba(232,195,107,.04),transparent)}
+.digital-pass-inner{position:relative;padding:26px 30px 22px}
+.digital-pass-card-brand{display:grid;grid-template-columns:54px minmax(0,1fr) auto;align-items:center;gap:12px;padding-bottom:19px;border-bottom:1px solid rgba(232,195,107,.35)}
+.digital-pass-card-brand img{width:54px;height:54px;border:1px solid rgba(232,195,107,.65);border-radius:8px;object-fit:cover}
+.digital-pass-card-brand>span{display:grid;gap:4px;color:#f4d67e;font:900 21px/1 "Saira Condensed",sans-serif;letter-spacing:1px}
+.digital-pass-card-brand small{color:#c1b58f;font:700 8px/1.3 Barlow,sans-serif;letter-spacing:1.3px}
+.digital-pass-heading{display:grid;gap:5px;text-align:right}
+.digital-pass-heading strong{color:#efc85f;font:900 24px/1 "Saira Condensed",sans-serif;letter-spacing:2px}
+.digital-pass-heading small{color:#ded0a5;font-size:7px;font-weight:700;letter-spacing:1.1px}
+.digital-pass-member{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);align-items:center;gap:25px;padding:28px 0 24px}
+.digital-pass-photo{position:relative;display:grid;aspect-ratio:4/5;place-items:center;overflow:hidden;border:2px solid #d6ad4d;border-radius:12px;background:linear-gradient(145deg,#2c2412,#11100c 58%,#382a0e);color:#f2d578;font:900 52px "Saira Condensed",sans-serif;box-shadow:0 0 0 5px rgba(232,195,107,.08),0 16px 30px rgba(0,0,0,.4)}
+.digital-pass-photo:after{position:absolute;inset:7px;border:1px solid rgba(245,216,132,.38);border-radius:7px;content:"";pointer-events:none}
+.digital-pass-photo img{width:100%;height:100%;object-fit:cover}
+.digital-pass-identity{min-width:0}
+.digital-pass-kicker{display:block;margin-bottom:8px;color:#d6ad4d;font-size:8px;font-weight:900;letter-spacing:1.5px}
+.digital-pass-identity>small{display:block;color:#e5d6a7;font-size:9px;font-weight:800;letter-spacing:1.7px}
+.digital-pass-identity h1{margin:7px 0 16px;color:#fff8e4;font:900 clamp(28px,5vw,43px)/.93 "Saira Condensed",sans-serif;overflow-wrap:anywhere;text-shadow:0 2px 18px rgba(232,195,107,.14);text-transform:uppercase}
+.digital-pass-team{display:grid;gap:4px;padding:10px 12px;border-left:3px solid #e8c36b;background:linear-gradient(90deg,rgba(232,195,107,.13),transparent)}
+.digital-pass-team span,.digital-pass-details span,.digital-pass-code span{color:#c6b789;font-size:7px;font-weight:900;letter-spacing:1.4px}
+.digital-pass-team strong{color:#f5e6b9;font:800 16px/1.1 "Saira Condensed",sans-serif;overflow-wrap:anywhere;text-transform:uppercase}
+.digital-pass-details{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.digital-pass-details>div{display:grid;gap:4px;padding:9px 10px;border:1px solid rgba(232,195,107,.25);border-radius:6px;background:rgba(255,255,255,.025)}
+.digital-pass-details strong{color:#f0d47c;font:800 14px/1.1 "Saira Condensed",sans-serif;overflow-wrap:anywhere;text-transform:uppercase}
+.digital-pass-categories{display:grid;gap:5px;margin-top:9px}
+.digital-pass-categories>span{color:#c6b789;font-size:7px;font-weight:900;letter-spacing:1.4px}
+.digital-pass-categories>div{display:flex;flex-wrap:wrap;gap:4px}
+.digital-pass-categories b{padding:3px 6px;border:1px solid rgba(232,195,107,.3);border-radius:4px;background:rgba(232,195,107,.08);color:#f0d47c;font:700 10px/1.2 Barlow,sans-serif}
+.digital-pass-categories small{color:#c1b58f;font-size:9px}
+.digital-pass-code{display:grid;gap:4px;margin-top:13px;padding-top:10px;border-top:1px solid rgba(232,195,107,.24)}
+.digital-pass-code strong{color:#fff4d1;font:800 15px "Saira Condensed",sans-serif;letter-spacing:1px;overflow-wrap:anywhere}
+.digital-pass-bottom{display:grid;grid-template-columns:minmax(0,1fr) 142px;align-items:center;gap:16px;padding:18px 0 0;border-top:1px solid rgba(232,195,107,.45)}
+.digital-pass-access{position:relative;display:grid;gap:5px;padding-left:22px}
+.digital-pass-status-dot{position:absolute;top:4px;left:0;width:11px;height:11px;border:2px solid #111;border-radius:50%;background:#e8c36b;box-shadow:0 0 12px rgba(232,195,107,.75)}
+.digital-pass-access>span:not(.digital-pass-status-dot){color:#c6b789;font-size:7px;font-weight:900;letter-spacing:1.3px}
+.digital-pass-access strong{color:#f0cc61;font:900 24px/.95 "Saira Condensed",sans-serif;letter-spacing:1px}
+.digital-pass-access.inactive .digital-pass-status-dot{background:#ff8278;box-shadow:0 0 12px rgba(255,130,120,.6)}
+.digital-pass-access.inactive strong{color:#ff8278}
+.digital-pass-access small{color:#eee3c5;font-size:8px;font-weight:800;letter-spacing:1px}
+.digital-pass-qr-button{display:grid;justify-items:center;gap:6px;padding:8px;border:1px solid #d6ad4d;border-radius:8px;background:#f8f4e7;color:#16130c;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+.digital-pass-qr-button img{width:110px;height:110px}
+.digital-pass-qr-button span{font-size:7px;font-weight:900;letter-spacing:.9px}
+.pass-card-actions{display:flex;justify-content:center;gap:9px;margin:16px auto 22px}
+.pass-action-primary,.pass-action-secondary{display:inline-flex;min-height:44px;align-items:center;justify-content:center;padding:0 17px;border:1px solid #e2bd5e;border-radius:7px;background:linear-gradient(135deg,#f0d57e,#c6922e);color:#171208;font-size:9px;font-weight:900;letter-spacing:.65px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.pass-action-secondary{border-color:#9c7d39;background:#17140d;color:#ead28c}
+.pass-action-primary:disabled,.pass-action-secondary:disabled{opacity:.55;cursor:wait}
+.pass-security-note{width:min(760px,100%);margin:0 auto 30px;color:#b4aa8e;font-size:9px;line-height:1.6;text-align:center}
+.pass-qr-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(390px,calc(100% - 28px));padding:27px;border:1px solid #d6ad4d;border-radius:14px;background:#11100c;color:#f7edcf;text-align:center;box-shadow:0 25px 100px #000}
+.pass-qr-dialog::backdrop{background:rgba(3,10,23,.82)}
+.pass-qr-dialog>button{position:absolute;top:8px;right:12px;border:0;background:none;color:#ead28c;font-size:28px;cursor:pointer}
+.pass-qr-dialog>p{margin:0 0 9px;color:#c9a74f;font-size:9px;font-weight:900;letter-spacing:1px}
+.pass-qr-dialog>img{display:block;width:min(290px,100%);aspect-ratio:1;margin:0 auto}
+.pass-qr-dialog>strong{display:block;margin:7px 0;color:#f0d47c;font:800 15px "Saira Condensed",sans-serif}
+.pass-qr-dialog>small{color:#b4aa8e;font-size:9px}
+.pass-loading,.pass-error{width:min(540px,100%);margin:25vh auto;padding:24px;border:1px solid #31486d;border-radius:11px;background:#101e34;color:#fff;text-align:center}
+.pass-error{border-color:#884c49}
+.pass-error strong{color:#ffaaa2;font:900 24px "Saira Condensed",sans-serif}
+.pass-error p{color:#ccd6e5;font-size:12px}
+.pass-public-header{display:flex;width:min(1080px,calc(100% - 36px));min-height:76px;align-items:center;justify-content:space-between;gap:12px;margin:0 auto;border-bottom:1px solid rgba(255,255,255,.12)}
+.pass-brand{display:flex;align-items:center;gap:9px;color:#fff;text-decoration:none}
+.pass-brand img{width:42px;height:42px;border-radius:7px;object-fit:cover}
+.pass-brand>span{display:grid;gap:2px;font:800 15px/1 "Saira Condensed",sans-serif;letter-spacing:.5px}
+.pass-brand b{color:#e8c36b}
+.pass-brand small{color:#c5b88f;font:700 7px/1.2 Barlow,sans-serif;letter-spacing:1px}
+.pass-header-tag{padding:6px 9px;border:1px solid rgba(232,195,107,.35);border-radius:999px;color:#e8d59b;font-size:8px;font-weight:800;letter-spacing:.7px;text-decoration:none}
+.pass-public-main{width:min(1080px,calc(100% - 36px));margin:24px auto}
+.pass-page,.gate-page{min-height:100vh;margin:0;background:radial-gradient(ellipse at 50% 0,#26200f 0,#12110d 40%,#080807 100%);color:#fff;font-family:Barlow,Arial,sans-serif}
+.gate-main{width:min(780px,calc(100% - 32px));margin:24px auto 45px}
+.gate-login-card{width:min(430px,100%);margin:9vh auto 0;padding:27px;border:1px solid #294064;border-radius:12px;background:linear-gradient(145deg,#152540,#0e192c);box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.gate-eyebrow{color:#9db8e1;font-size:8px;font-weight:900;letter-spacing:1.4px}
+.gate-login-card h1,.gate-toolbar h1{margin:5px 0 4px;color:#fff;font:900 39px/.96 "Saira Condensed",sans-serif}
+.gate-login-card h1 b,.gate-toolbar h1 b{color:#9ec3ff}
+.gate-login-card>p{margin:8px 0 20px;color:#aebbd0;font-size:11px;line-height:1.5}
+.gate-login-card form{display:grid;gap:8px}
+.gate-login-card label,.gate-scanner-card>label,.gate-manual-form label{margin-top:5px;color:#b8c5d9;font-size:8px;font-weight:900;letter-spacing:.7px}
+.gate-login-card input,.gate-scanner-card select,.gate-manual-form input{width:100%;min-height:42px;padding:9px 11px;border:1px solid #394d6d;border-radius:6px;background:#0b1525;color:#fff}
+.gate-login-card .pass-action-primary{width:100%;margin-top:9px}
+.gate-message{min-height:15px;margin:6px 0 0;color:#9fabc0;font-size:9px}
+.gate-message.error{color:#ff9e95}
+.gate-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.gate-toolbar h1{font-size:32px}
+.gate-toolbar p{margin:4px 0 0;color:#aab8cf;font-size:9px}
+.gate-toolbar .pass-action-secondary{min-height:38px}
+.gate-scanner-card,.gate-result{padding:17px;border:1px solid #263b5d;border-radius:11px;background:linear-gradient(145deg,#14233c,#0d1728);box-shadow:0 10px 32px rgba(0,0,0,.2)}
+.gate-scanner-card>label{display:block}
+.gate-scanner-card select{margin-top:7px}
+.gate-event-stats{min-height:21px;margin:7px 0;color:#a6c5f3;font-size:9px;font-weight:800}
+.gate-camera-wrap{position:relative;display:grid;min-height:230px;place-items:center;overflow:hidden;border:1px solid #314667;border-radius:8px;background:#050b14}
+.gate-camera-wrap video{width:100%;max-height:420px;object-fit:cover}
+.gate-camera-wrap video[hidden]{display:none}
+.gate-camera-placeholder{position:absolute;color:#7185a4;font-size:9px;font-weight:800;letter-spacing:1px}
+.gate-camera-actions{display:flex;gap:8px;margin-top:10px}
+.gate-camera-actions button{flex:1}
+.gate-manual-form{display:grid;gap:7px;margin-top:12px;padding-top:12px;border-top:1px solid #283951}
+.gate-manual-form>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}
+.gate-manual-form button{min-width:90px}
+.gate-result{margin-top:12px;text-align:center}
+.gate-result-banner{padding:12px;border:1px solid #40506a;border-radius:7px;background:#142039;color:#b9c9e2;font:900 22px "Saira Condensed",sans-serif;letter-spacing:.8px}
+.gate-result-banner.granted{border-color:#33835f;background:rgba(31,130,86,.15);color:#94efbd}
+.gate-result-banner.denied{border-color:#9c4c45;background:rgba(160,55,47,.15);color:#ffaaa2}
+.gate-member-result{display:flex;align-items:center;gap:12px;margin:14px auto 4px;text-align:left}
+.gate-member-photo{display:grid;width:66px;height:76px;flex:0 0 66px;place-items:center;overflow:hidden;border:1px solid #526b90;border-radius:7px;background:#1a2c48;color:#c4d6f1;font:800 19px "Saira Condensed",sans-serif}
+.gate-member-photo img{width:100%;height:100%;object-fit:cover}
+.gate-member-result>div:last-child{min-width:0}
+.gate-member-result span,.gate-member-code{color:#a9c3e8;font-size:8px;font-weight:900;letter-spacing:.8px}
+.gate-member-result h2{margin:3px 0;color:#fff;font:800 25px/1 "Saira Condensed",sans-serif;overflow-wrap:anywhere}
+.gate-member-result p{margin:4px 0;color:#d0dced;font-size:10px}
+.gate-result-reason{margin:10px 0;color:#d1d9e7;font-size:10px;line-height:1.5}
+.gate-policy-note{margin:12px 0;color:#8e9eb6;font-size:9px;line-height:1.55;text-align:center}
+.gate-page .mini-btn{border:1px solid #40587b;background:#162641;color:#d9e7fb}
+.gate-page .mini-btn:hover{border-color:#9bc0f7}
+@media(max-width:850px){.pass-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:650px){
+  .pass-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .pass-stat{padding:11px}
+  .pass-filter-row{grid-template-columns:1fr 1fr}
+  .pass-filter-row input{grid-column:1/-1}
+  .pass-link-notice{grid-template-columns:1fr}
+  .pass-gate-user-form{grid-template-columns:1fr}
+  .pass-access-add{grid-template-columns:1fr}
+  .digital-pass-card{border-radius:15px}
+  .digital-pass-inner{padding:17px 16px 15px}
+  .digital-pass-card-brand{grid-template-columns:43px minmax(0,1fr) auto;gap:8px;padding-bottom:13px}
+  .digital-pass-card-brand img{width:43px;height:43px}
+  .digital-pass-card-brand>span{font-size:15px}
+  .digital-pass-card-brand small{font-size:6px}
+  .digital-pass-heading strong{font-size:18px;letter-spacing:1px}
+  .digital-pass-heading small{max-width:110px;font-size:6px;line-height:1.4}
+  .digital-pass-member{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:13px;padding:19px 0 16px}
+  .digital-pass-photo{border-radius:8px}
+  .digital-pass-photo:after{inset:5px;border-radius:5px}
+  .digital-pass-kicker{font-size:7px}
+  .digital-pass-identity>small{font-size:7px}
+  .digital-pass-identity h1{margin:6px 0 11px;font-size:clamp(23px,7vw,34px)}
+  .digital-pass-team{padding:8px}
+  .digital-pass-team strong{font-size:13px}
+  .digital-pass-details{gap:5px;margin-top:8px}
+  .digital-pass-details>div{padding:7px 6px}
+  .digital-pass-details span,.digital-pass-code span{font-size:6px}
+  .digital-pass-details strong{font-size:11px}
+  .digital-pass-categories{gap:4px;margin-top:7px}
+  .digital-pass-categories>span{font-size:6px}
+  .digital-pass-categories b{padding:3px 5px;font-size:9px}
+  .digital-pass-categories small{font-size:8px}
+  .digital-pass-code{margin-top:9px;padding-top:8px}
+  .digital-pass-code strong{font-size:11px}
+  .digital-pass-bottom{grid-template-columns:minmax(0,1fr) 104px;gap:8px;padding-top:13px}
+  .digital-pass-access strong{font-size:20px}
+  .digital-pass-access small{font-size:7px}
+  .digital-pass-qr-button{padding:6px}
+  .digital-pass-qr-button img{width:82px;height:82px}
+  .digital-pass-qr-button span{font-size:6px}
+  .pass-card-actions{flex-direction:column;margin-bottom:22px}
+  .pass-event-card{grid-template-columns:1fr}
+  .pass-event-state{grid-column:1;grid-row:1}
+  .pass-event-card strong{grid-row:2}
+  .pass-event-card small{grid-row:3}
+  .pass-history-item{grid-template-columns:9px minmax(0,1fr)}
+  .pass-history-item time{grid-column:2}
+  .pass-public-header{width:calc(100% - 24px);min-height:65px}
+  .pass-public-main{width:calc(100% - 24px);margin-top:14px}
+  .gate-main{width:calc(100% - 24px);margin-top:16px}
+  .gate-login-card{margin-top:7vh;padding:21px}
+  .gate-camera-wrap{min-height:200px}
+}
+@media(prefers-reduced-motion:reduce){.pass-action-primary,.pass-action-secondary{transition:none}}

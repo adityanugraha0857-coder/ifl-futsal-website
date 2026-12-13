@@ -6,17 +6,19 @@
     <meta name="theme-color" content="#080808" />
     <meta
       name="description"
-      content="Informasi event, jadwal pertandingan, hasil pertandingan futsal IFL Event dan Fafage Academy Pontianak."
+      content="Informasi event, jadwal pertandingan, hasil pertandingan futsal IFL Event dan Proton Academy Pontianak."
     />
-    <title>IFL Event × Fafage Academy Pontianak</title>
+    <title>IFL Event × Proton Academy Pontianak</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css" />
-    <script src="/app.js" defer></script>
+    <link rel="stylesheet" href="/styles.css?v=15" />
+    <link rel="stylesheet" href="/nav.css" />
+    <script src="/app.js?v=3" defer></script>
+    <script src="/team-nav.js" defer></script>
   </head>
   <body>
     <div class="topline"></div>
@@ -37,8 +39,21 @@
         ☰
       </button>
       <nav id="mainNav">
-        <a href="#event">Event</a><a href="#academy">Academy</a
-        ><a href="#kontak" class="nav-cta">Hubungi Panitia ↗</a>
+        <a href="#event">Event</a>
+        <a href="/voting#authView">Voting</a>
+        <a href="#academy">Academy</a>
+        <a href="/tim">Tim</a>
+        <a href="#kontak">Kontak</a>
+        <a href="/akun-peserta">ID CARD</a>
+        <a class="nav-login-link" id="teamLoginNav" href="/login-tim"
+          >LOGIN <span aria-hidden="true">↗</span></a
+        >
+        <a class="nav-login-link" id="teamProfileNav" href="/login-tim" hidden
+          >PROFIL <span aria-hidden="true">↗</span></a
+        >
+        <button class="nav-logout-link" id="teamLogoutNav" type="button" hidden>
+          KELUAR ↗
+        </button>
       </nav>
     </header>
 
@@ -49,12 +64,11 @@
             <span class="live-dot"></span> PUSAT INFORMASI FUTSAL PONTIANAK
           </div>
           <h1>
-            BUKAN SEKADAR<br /><span>PERTANDINGAN.</span><br />INI TENTANG
-            <em>SEMANGAT.</em>
+            MORE MATCHES.<br /><span>MORE CHANCES.</span><br /><em>MORE GLORY.</em>
           </h1>
           <p class="hero-lead">
             Rumah untuk kompetisi, talenta muda, dan komunitas futsal. Ikuti
-            event IFL, pantau jadwal, dan rayakan setiap gol bersama Fafage
+            event IFL, pantau jadwal, dan rayakan setiap gol bersama Proton
             Academy Pontianak.
           </p>
           <div class="hero-actions">
@@ -115,21 +129,21 @@
         <div class="academy-inner section-wrap">
           <div class="academy-logo">
             <img
-              src="/assets/fafage-academy-logo.jpeg"
-              alt="Logo Fafage Banua Academy"
+              src="/assets/proton-academy-logo.jpg"
+              alt="Logo Proton Academy Pontianak"
             />
           </div>
           <div class="academy-copy">
             <p class="eyebrow">PLAYER DEVELOPMENT • PONTIANAK</p>
             <h2>BUILD SKILL.<br /><span>BUILD CHARACTER.</span></h2>
             <p>
-              Kenalkan Fafage Academy Pontianak — ruang untuk bertumbuh, belajar
+              Kenalkan Proton Academy Pontianak — ruang untuk bertumbuh, belajar
               disiplin, mengasah teknik, dan membangun karakter melalui futsal.
               Karena pemain hebat dimulai dari fondasi yang kuat.
             </p>
             <a
               class="btn btn-gold"
-              href="https://www.instagram.com/fafageacademy.pontianak?cplk=dGxrbXJoem1wemF2"
+              href="https://www.instagram.com/protonfutsalacademy_pontianak?exln=dGxrbXJoem1wemF2"
               target="_blank"
               rel="noopener noreferrer"
               >Kenal Academy <span>↗</span></a
@@ -149,7 +163,7 @@
         </div>
         <p class="about-text" id="aboutText">
           IFL Event menghadirkan kompetisi futsal, kegiatan komunitas, expo, dan
-          seminar. Bersama Fafage Academy Pontianak, kami mendukung perkembangan
+          seminar. Bersama Proton Academy Pontianak, kami mendukung perkembangan
           talenta futsal dan semangat sportivitas.
         </p>
       </section>
@@ -186,10 +200,10 @@
                 rel="noopener noreferrer"
                 >INSTAGRAM IFL EVENT ↗</a
               ><a
-                href="https://www.instagram.com/fafageacademy.pontianak?cplk=dGxrbXJoem1wemF2"
+                href="https://www.instagram.com/protonfutsalacademy_pontianak?exln=dGxrbXJoem1wemF2"
                 target="_blank"
                 rel="noopener noreferrer"
-                >FAFAGE ACADEMY ↗</a
+                >PROTON ACADEMY ↗</a
               >
             </div>
           </div>
@@ -197,10 +211,25 @@
       </section>
     </main>
 
+    <section
+      class="sponsor-section"
+      id="sponsors"
+      aria-labelledby="sponsorTitle"
+    >
+      <div class="section-wrap">
+        <div class="sponsor-heading">
+          <h2 id="sponsorTitle">OUR SPONSOR</h2>
+        </div>
+        <div class="sponsor-grid" id="sponsorGrid">
+          <p class="sponsor-empty">Belum ada sponsor.</p>
+        </div>
+      </div>
+    </section>
+
     <footer class="site-footer">
       <a class="footer-brand" href="#beranda">IFL<span>EVENT</span></a>
       <p>BUILT FOR THE GAME. ROOTED IN THE COMMUNITY.</p>
-      <span>© <span id="year"></span> IFL Event × Fafage Academy Pontianak</span
+      <span>© <span id="year"></span> IFL Event × Proton Academy Pontianak</span
       ><a class="admin-link" href="/admin">ADMIN ↗</a>
     </footer>
   </body>

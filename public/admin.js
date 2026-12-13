@@ -4,21 +4,38 @@
   const $$ = s => [...document.querySelectorAll(s)];
   const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtDate = v => { if(!v) return '—'; const d=new Date(`${v}T00:00:00`); return Number.isNaN(d.getTime())?v:new Intl.DateTimeFormat('id-ID',{day:'2-digit',month:'short',year:'numeric'}).format(d); };
-  const state = { events: [], matches: [], event_teams: [], competition_configs: [], participant_registrations: [], settings: {}, username: '' };
+  const state = { events: [], matches: [], sponsors: [], team_players: [], teams: [], selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '' };
   const matchFilters = { event: 'all', category: 'all', date: 'all' };
   const logoPreviewUrls = { home: '', away: '' };
+  let eventCategoryBirthYearMinimums = {};
   const msg = (id, text, error=false) => { const el=$(id); el.textContent=text; el.classList.toggle('error',error); };
   async function api(url, options={}) {
-    const res = await fetch(url, { ...options, headers: { ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {}) }, credentials:'same-origin' });
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        ...(options.body instanceof Blob ? {'Content-Type':options.body.type} : {}),
+        ...(options.body && !(options.body instanceof Blob) ? {'Content-Type':'application/json'} : {}),
+        ...(options.headers || {})
+      },
+      credentials:'same-origin'
+    });
     let data={}; try { data=await res.json(); } catch {}
-    if(!res.ok) { if(res.status===401 && url !== '/api/login') showLogin('Sesi berakhir. Silakan login kembali.'); throw new Error(data.error || 'Permintaan gagal.'); }
+    if(!res.ok) {
+      if(res.status===401 && url !== '/api/login') showLogin('Sesi berakhir. Silakan login kembali.');
+      const error=data.error || `Permintaan gagal (HTTP ${res.status}).`;
+      const message=url==='/api/login'&&/Terlalu banyak percobaan login/i.test(error)
+        ?'Terlalu banyak percobaan login. Silakan coba lagi nanti.'
+        :error;
+      throw new Error(message);
+    }
     return data;
   }
+  const processSponsorLogo = file => window.iflImageProcessing.removeBackground(file);
   function getParticipantForSide(side) {
     const teamName=getMatchTeamName(side);
     const normalized=teamName.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');
     return state.event_teams.find(team=>team.event_id===Number($('#matchEvent').value) &&
-      (!$('#matchCategory').value || !team.event_category || team.event_category===$('#matchCategory').value) &&
+      team.event_category===$('#matchCategory').value &&
       team.team_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID')===normalized);
   }
   function fillScorers(side, scorers=[]) {
@@ -33,8 +50,6 @@
     return `<div class="admin-scorer-row">
       <select data-scorer-player aria-label="Pemain pencetak gol"><option value="">Pilih pemain</option>${players.map(player=>`<option value="${player.id}"${Number(scorer.player_id)===player.id?' selected':''}>#${escapeHtml(player.number)} · ${escapeHtml(player.name)}</option>`).join('')}</select>
       <input data-scorer-goals type="number" min="1" max="99" value="${scorer.goals??1}" aria-label="Jumlah gol">
-      <input data-scorer-minute type="number" min="0" max="999" value="${scorer.minute??''}" aria-label="Menit gol" placeholder="Menit">
-      <select data-scorer-half aria-label="Babak gol"><option value="first"${scorer.half!=='second'?' selected':''}>Babak 1</option><option value="second"${scorer.half==='second'?' selected':''}>Babak 2</option></select>
       <button class="mini-btn delete" data-remove-scorer type="button">Hapus</button>
     </div>`;
   }
@@ -48,15 +63,9 @@
       if(!playerId||!goals||!Number.isInteger(Number(goals))||Number(goals)<1) {
         throw new Error(`Lengkapi pemain dan jumlah gol untuk tim ${side==='home'?'home':'away'}.`);
       }
-      const minute=row.querySelector('[data-scorer-minute]').value;
-      if(minute!==''&&(!Number.isInteger(Number(minute))||Number(minute)<0||Number(minute)>999)) {
-        throw new Error(`Menit gol tim ${side==='home'?'home':'away'} harus berupa angka antara 0 dan 999.`);
-      }
       scorers.push({
         player_id:Number(playerId),
-        goals:Number(goals),
-        minute:minute===''?null:Number(minute),
-        half:row.querySelector('[data-scorer-half]').value
+        goals:Number(goals)
       });
     }
     return scorers;
@@ -73,8 +82,6 @@
     return `<div class="admin-scorer-row">
       <select data-card-player aria-label="Pemain penerima kartu"><option value="">Pilih pemain</option>${players.map(player=>`<option value="${player.id}"${Number(card.player_id)===player.id?' selected':''}>#${escapeHtml(player.number)} · ${escapeHtml(player.name)}</option>`).join('')}</select>
       <select data-card-type aria-label="Jenis kartu"><option value="yellow"${card.type==='yellow'?' selected':''}>Kuning</option><option value="red"${card.type==='red'?' selected':''}>Merah</option></select>
-      <input data-card-minute type="number" min="0" max="999" value="${card.minute??''}" aria-label="Menit kartu" placeholder="Menit">
-      <select data-card-half aria-label="Babak kartu"><option value="first"${card.half!=='second'?' selected':''}>Babak 1</option><option value="second"${card.half==='second'?' selected':''}>Babak 2</option></select>
       <button class="mini-btn delete" data-remove-card type="button">Hapus</button>
     </div>`;
   }
@@ -84,16 +91,10 @@
     for(const row of rows) {
       const playerId=row.querySelector('[data-card-player]').value;
       const type=row.querySelector('[data-card-type]').value;
-      const minute=row.querySelector('[data-card-minute]').value;
       if(!playerId) throw new Error(`Pilih pemain penerima kartu untuk tim ${side==='home'?'home':'away'}, atau hapus baris kartu tersebut.`);
-      if(minute!==''&&(!Number.isInteger(Number(minute))||Number(minute)<0||Number(minute)>999)) {
-        throw new Error(`Menit kartu tim ${side==='home'?'home':'away'} harus berupa angka antara 0 dan 999.`);
-      }
       cards.push({
         player_id:Number(playerId),
-        type,
-        minute:minute===''?null:Number(minute),
-        half:row.querySelector('[data-card-half]').value
+        type
       });
     }
     return cards;
@@ -133,21 +134,253 @@
   }
   function showDashboard(username) {
     $('#loginView').style.display='none'; $('#dashboardView').style.display='block';
+    state.username = username || '';
     $('#welcomeText').textContent=`Login sebagai ${username || 'admin'} · Perubahan tersimpan di database`;
+    $('#currentAdminUsername').textContent=username || 'admin';
   }
   async function checkSession() {
     try { const s=await api('/api/session'); if(s.authenticated) { showDashboard(s.username); await refreshData(); } else showLogin(); }
     catch { showLogin('Server belum dapat dihubungi. Pastikan aplikasi berjalan.',true); }
   }
   async function refreshData() {
-    const data=await api('/api/admin/data');
-    Object.assign(state,data);
-    renderTables(); fillSettings(); fillEventOptions();
-    fillRegistrationEvents($('#registrationEvent').value);
+    const [data,teamPlayers,teams,voting]=await Promise.all([
+      api('/api/admin/data'),
+      api('/api/admin/team-players'),
+      api('/api/admin/teams'),
+      api('/api/admin/voting')
+    ]);
+    Object.assign(state,data,{team_players:teamPlayers,teams:teams.teams||[],voting});
+    renderTables(); renderSponsors(); renderTeamPlayers(); renderTeamAccounts(); renderVoting(); fillSettings(); fillEventOptions();
+  }
+  function renderVoting() {
+    const voting=state.voting||{};
+    const stats=voting.stats||{};
+    $('#votingStats').innerHTML=[
+      ['AKUN PEMILIH',stats.voters||0],
+      ['TRANSAKSI MENUNGGU',stats.pending_payments||0],
+      ['TOTAL VOTE',stats.votes||0],
+      ['POIN SUDAH DIBELI',stats.approved_points||0],
+      ['POIN DI SALDO',stats.points_in_wallet||0]
+    ].map(([label,value])=>`<div class="voting-admin-stat"><span>${label}</span><strong>${Number(value).toLocaleString('id-ID')}</strong></div>`).join('');
+    const automaticPayments=voting.payment_mode==='automatic';
+    $('#votingPaymentMode').textContent=automaticPayments
+      ? `QRIS otomatis Midtrans (${voting.midtrans_environment}). Pastikan Payment Notification URL di dashboard Midtrans adalah ${location.origin}/midtrans/notification.`
+      : 'Mode manual: unggah QRIS resmi. Admin memeriksa bukti pembayaran sebelum poin diberikan.';
+    $('#votingConfigForm').querySelectorAll('input,textarea,button').forEach(element=>{element.disabled=automaticPayments;});
+    $('#votingQrisInstructions').value=voting.qris_instructions||'';
+    $('#votingQrisPreview').innerHTML=automaticPayments
+      ? '<p class="password-hint">QRIS unik dibuat otomatis untuk setiap transaksi.</p>'
+      : voting.qris_image_url
+      ? `<img src="${escapeHtml(voting.qris_image_url)}?v=${Date.now()}" alt="QRIS pembayaran voting"><small class="password-hint">QRIS aktif untuk pembelian voucher.</small>`
+      : '<p class="password-hint">QRIS belum diunggah. Pembelian voucher masih dinonaktifkan.</p>';
+    $('#removeVotingQris').disabled=automaticPayments||!voting.qris_image_url;
+    const voterOptions=(voting.voters||[]).map(voter=>`<option value="${voter.id}">${escapeHtml(voter.name)} · ${escapeHtml(voter.email)} · saldo ${Number(voter.balance).toLocaleString('id-ID')} pt</option>`).join('');
+    $('#votingManualVoter').innerHTML='<option value="">Pilih pemilih</option>' + voterOptions;
+    $('#votingManualVoter').disabled = !voterOptions;
+    $('#votingManualPoints').disabled = !voterOptions;
+    $('#votingManualNote').disabled = !voterOptions;
+    $('#votingCategoriesTable').innerHTML=voting.categories?.length?voting.categories.map(category=>`
+      <tr>
+        <td><b>${escapeHtml(category.event_title)}</b></td>
+        <td>${escapeHtml(category.event_category)}</td>
+        <td>${Number(category.votes).toLocaleString('id-ID')}</td>
+        <td><span class="voting-admin-status${category.is_open?' open':''}">${category.is_open?'DIBUKA':'DITUTUP'}</span></td>
+        <td><button class="mini-btn" type="button" data-voting-category="${category.event_id}" data-voting-name="${escapeHtml(category.event_category)}" data-next-open="${!category.is_open}">${category.is_open?'TUTUP VOTING':'BUKA VOTING'}</button></td>
+      </tr>`).join(''):'<tr><td colspan="5">Buat event dan kategori pertandingan terlebih dahulu.</td></tr>';
+    const paymentGroups=new Map();
+    (voting.payments||[]).forEach(payment=>{
+      if(!paymentGroups.has(payment.voter_id)) {
+        paymentGroups.set(payment.voter_id,{
+          id:payment.voter_id,
+          name:payment.voter_name,
+          email:payment.voter_email,
+          whatsapp:payment.voter_whatsapp,
+          payments:[]
+        });
+      }
+      paymentGroups.get(payment.voter_id).payments.push(payment);
+    });
+    const paymentAccounts=[...paymentGroups.values()].map(account=>({
+      ...account,
+      adminPending:account.payments.filter(payment=>payment.status==='pending'&&!payment.provider_order_id).length,
+      pendingPayments:account.payments.filter(payment=>payment.status==='pending').length
+    }));
+    paymentAccounts.sort((a,b)=>Number(b.adminPending>0)-Number(a.adminPending>0));
+    if(!paymentAccounts.some(account=>account.id===state.selectedVotingVoterId)) state.selectedVotingVoterId=null;
+    $('#votingPaymentAccounts').innerHTML=paymentAccounts.length?paymentAccounts.map(account=>{
+      return `<button class="voting-payment-account" type="button" data-voting-payment-account="${account.id}" aria-pressed="${account.id===state.selectedVotingVoterId}">
+        <span class="voting-payment-account-info"><b>${escapeHtml(account.name)}</b><small>${escapeHtml(account.email)} · ${escapeHtml(account.whatsapp)}</small></span>
+        <span class="voting-payment-account-counts"><b>${account.payments.length} TRANSAKSI</b>${account.adminPending?`<em class="pending-review">${account.adminPending} BELUM DISETUJUI ADMIN</em>`:account.pendingPayments?`<em>${account.pendingPayments} MENUNGGU PEMBAYARAN</em>`:'<span>SEMUA DIPROSES</span>'}</span>
+        <span class="voting-payment-account-open">LIHAT DETAIL <b>↗</b></span>
+      </button>`;
+    }).join(''):'<p class="team-registration-empty">Belum ada transaksi voucher.</p>';
+    const selectedAccount=paymentAccounts.find(account=>account.id===state.selectedVotingVoterId);
+    $('#votingPaymentDetail').hidden=!selectedAccount;
+    $('#votingPaymentAccountHeading').innerHTML=selectedAccount?`
+      <div><p class="eyebrow">AKUN PEMILIH</p><h3>${escapeHtml(selectedAccount.name)}</h3><small>${escapeHtml(selectedAccount.email)} · ${escapeHtml(selectedAccount.whatsapp)}</small></div>
+      <span>${selectedAccount.payments.length} transaksi · ${selectedAccount.payments.filter(payment=>payment.status==='pending').length} menunggu</span>`:'';
+    $('#votingPaymentsTable').innerHTML=selectedAccount?selectedAccount.payments.map(payment=>`
+      <tr>
+        <td><b>${escapeHtml(fmtDate(payment.created_at))}</b><br><span class="password-hint">Transaksi #${payment.id}</span></td>
+        <td>${escapeHtml(new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(payment.amount))}<br><span class="password-hint">${payment.points} poin</span></td>
+        <td>${payment.provider_order_id?`<span class="password-hint">QRIS MIDTRANS<br>${escapeHtml(payment.provider_status||'menunggu')}</span>`:payment.proof_url?`<a class="voting-proof-link" href="${escapeHtml(payment.proof_url)}" target="_blank" rel="noopener noreferrer">BUKA BUKTI ↗</a>`:'<span class="password-hint">Belum ada bukti</span>'}</td>
+        <td><span class="voting-admin-status${payment.status==='approved'?' open':''}">${payment.status==='approved'?'DISETUJUI':payment.status==='rejected'?'DITOLAK':'MENUNGGU'}</span>${payment.reviewer?`<br><span class="password-hint">oleh ${escapeHtml(payment.reviewer)}</span>`:''}</td>
+        <td>${payment.status==='pending'&&!payment.provider_order_id?`<div class="voting-review-actions"><button class="mini-btn" type="button" data-voting-payment="${payment.id}" data-voting-decision="approved"${payment.proof_url?'':' disabled'}>SETUJUI</button><button class="mini-btn delete" type="button" data-voting-payment="${payment.id}" data-voting-decision="rejected">TOLAK</button></div>`:payment.status==='pending'?'Menunggu pembayaran QRIS':'—'}</td>
+      </tr>`).join(''):'';
+    $('#votingLeaderboardTable').innerHTML=voting.leaderboard?.length?voting.leaderboard.map(player=>`
+      <tr><td><b>${escapeHtml(player.event_title||'Event dihapus')}</b><br><span class="password-hint">${escapeHtml(player.event_category)}</span></td><td>${escapeHtml(player.player_name)} · #${escapeHtml(player.player_number)}</td><td>${escapeHtml(player.team_name)}</td><td><b>${Number(player.points).toLocaleString('id-ID')}</b></td></tr>
+    `).join(''):'<tr><td colspan="4">Belum ada vote.</td></tr>';
+    $('#votingActivityTable').innerHTML=voting.recent_votes?.length?voting.recent_votes.map(activity=>`
+      <tr><td>${escapeHtml(fmtDate(activity.created_at))}</td><td><b>${escapeHtml(activity.voter_name)}</b><br><span class="password-hint">${escapeHtml(activity.voter_email)}</span></td><td>${escapeHtml(activity.event_title||'Event dihapus')}<br><span class="password-hint">${escapeHtml(activity.event_category)}</span></td><td>${escapeHtml(activity.player_name)} · #${escapeHtml(activity.player_number)}<br><span class="password-hint">${escapeHtml(activity.team_name)}</span></td></tr>
+    `).join(''):'<tr><td colspan="4">Belum ada aktivitas voting.</td></tr>';
   }
   function renderTables() {
-    $('#eventsTable').innerHTML=state.events.length ? state.events.map(e=>`<tr><td><b>${escapeHtml(e.title)}</b><br><span style="color:#918978">${escapeHtml(e.category)} · ${escapeHtml(e.location)} · ${Number(e.participant_count)||0} tim peserta${Number(e.pending_registration_count)?` · ${Number(e.pending_registration_count)} menunggu persetujuan`:''}</span>${e.categories?.length?`<br><span style="color:#d8b860">Kategori: ${e.categories.map(escapeHtml).join(' · ')}</span>`:''}</td><td>${escapeHtml(fmtDate(e.start_date))}${e.end_date?`<br>— ${escapeHtml(fmtDate(e.end_date))}`:''}</td><td>${escapeHtml(e.status)}</td><td><div class="table-actions"><button class="mini-btn" data-edit-event="${e.id}">Edit</button><button class="mini-btn delete" data-delete-event="${e.id}">Hapus</button></div></td></tr>`).join('') : '<tr><td colspan="4">Belum ada event. Tambahkan event pertama melalui form di atas.</td></tr>';
+    $('#eventsTable').innerHTML=state.events.length ? state.events.map(e=>`<tr><td><b>${escapeHtml(e.title)}</b><br><span style="color:#918978">${escapeHtml(e.category)} · ${escapeHtml(e.location)} · ${Number(e.participant_count)||0} tim peserta · Maks. ${Number(e.max_players_per_team)||30} pemain/tim</span>${e.categories?.length?`<br><span style="color:#d8b860">Kategori: ${e.categories.map(escapeHtml).join(' · ')}</span>`:''}</td><td>${escapeHtml(fmtDate(e.start_date))}${e.end_date?`<br>— ${escapeHtml(fmtDate(e.end_date))}`:''}</td><td>${escapeHtml(e.status)}</td><td><div class="table-actions"><button class="mini-btn" data-export-player-names="${e.id}" type="button">Nama pemain Excel</button><button class="mini-btn" data-edit-event="${e.id}">Edit</button><button class="mini-btn delete" data-delete-event="${e.id}">Hapus</button></div></td></tr>`).join('') : '<tr><td colspan="4">Belum ada event. Tambahkan event pertama melalui form di atas.</td></tr>';
+    renderTeamEventRegistrationQueue();
     renderMatchTable();
+  }
+  function renderTeamEventRegistrationQueue() {
+    const pending=state.participant_registrations.filter(registration=>registration.status==='pending');
+    $('#teamEventRegistrationQueueCount').textContent=`${pending.length} menunggu`;
+    $('#teamEventRegistrationCards').innerHTML=pending.length?pending.map(registration=>{
+      const players=registration.roster?.players||[];
+      const staff=registration.roster?.staff||[];
+      const roster=registration.roster?`<details class="team-registration-review-roster">
+        <summary><span>ROSTER TIM</span><b>${players.length} pemain · ${staff.length} staf</b></summary>
+        <div class="team-registration-review-groups">
+          ${players.length?`<section><h4>PEMAIN</h4><ul>${players.map(player=>{
+            const birthDetails=player.birth_place||player.birth_date
+              ? [player.birth_place,player.birth_date?fmtDate(player.birth_date):''].filter(Boolean).join(' · ')
+              : player.birth_info||'Tempat/tanggal lahir belum tersedia';
+            const photo=player.photo
+              ? `<img src="/team-logos/${encodeURIComponent(player.photo)}" alt="Foto ${escapeHtml(player.name)}" loading="lazy">`
+              : '<span>FOTO</span>';
+            return `<li class="team-registration-member">
+              <span class="team-registration-member-photo">${photo}</span>
+              <span class="team-registration-member-info">
+                <strong>${player.number==null?'':`#${escapeHtml(player.number)} · `}${escapeHtml(player.name)}</strong>
+                <small>${escapeHtml(player.position||'Posisi belum diisi')}</small>
+                <small>${escapeHtml(birthDetails)}</small>
+              </span>
+            </li>`;
+          }).join('')}</ul></section>`:''}
+          ${staff.length?`<section><h4>PELATIH &amp; OFISIAL</h4><ul>${staff.map(member=>{
+            const photo=member.photo
+              ? `<img src="/team-logos/${encodeURIComponent(member.photo)}" alt="Foto ${escapeHtml(member.name)}" loading="lazy">`
+              : '<span>FOTO</span>';
+            return `<li class="team-registration-member">
+              <span class="team-registration-member-photo">${photo}</span>
+              <span class="team-registration-member-info">
+                <strong>${escapeHtml(member.name)}</strong>
+                <small>${escapeHtml(member.role)} · ${escapeHtml(member.position||'Jabatan belum diisi')}</small>
+              </span>
+            </li>`;
+          }).join('')}</ul></section>`:''}
+        </div>
+      </details>`:'<p class="team-registration-no-roster">Roster belum tersedia.</p>';
+      const teamLogo=registration.logo_name
+        ? `<img src="/team-logos/${encodeURIComponent(registration.logo_name)}" alt="Logo ${escapeHtml(registration.team_name)}">`
+        : `<span>${escapeHtml(registration.team_name.trim().slice(0,1).toLocaleUpperCase('id-ID')||'T')}</span>`;
+      return `<article class="team-registration-review-card">
+        <header class="team-registration-review-heading">
+          <div class="team-registration-review-event">
+            <span class="eyebrow">EVENT · ${escapeHtml(registration.event_category||'TANPA KATEGORI')}</span>
+            <h3>${escapeHtml(registration.event_title)}</h3>
+          </div>
+          <span class="team-registration-review-logo">${teamLogo}</span>
+        </header>
+        <div class="team-registration-review-team">
+          <div><span class="eyebrow">TIM PENDAFTAR</span><h4>${escapeHtml(registration.team_name)}</h4><small>Akun tim</small></div>
+          <span class="team-registration-pending">MENUNGGU</span>
+        </div>
+        ${roster}
+        <div class="team-registration-review-actions">
+          <button class="mini-btn" type="button" data-review-team-registration="${registration.id}" data-review-status="approved">SETUJUI</button>
+          <button class="mini-btn delete" type="button" data-review-team-registration="${registration.id}" data-review-status="rejected">TOLAK</button>
+        </div>
+      </article>`;
+    }).join(''):'<p class="team-registration-empty">Belum ada pendaftaran tim yang menunggu persetujuan.</p>';
+  }
+  function renderSponsors() {
+    const sponsors=Array.isArray(state.sponsors)?state.sponsors:[];
+    $('#sponsorsTable').innerHTML=sponsors.length?sponsors.map(sponsor=>`<tr>
+      <td><img class="admin-sponsor-logo" src="/team-logos/${encodeURIComponent(sponsor.logo_name)}" alt="Logo ${escapeHtml(sponsor.name)}"></td>
+      <td><b>${escapeHtml(sponsor.name)}</b>${sponsor.role?`<br><span class="password-hint">${escapeHtml(sponsor.role)}</span>`:''}</td>
+      <td><a href="${escapeHtml(sponsor.link_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sponsor.link_url)}</a></td>
+      <td><button class="mini-btn delete" type="button" data-delete-sponsor="${sponsor.id}">Hapus</button></td>
+    </tr>`).join(''):'<tr><td colspan="4">Belum ada sponsor. Tambahkan sponsor melalui form di atas.</td></tr>';
+  }
+  function renderTeamPlayers() {
+    const teams=Array.isArray(state.teams)?state.teams:[];
+    $('#adminTeamGrid').innerHTML=teams.length?teams.map(team=>{
+      const unverified=(team.players||[]).filter(player=>!Number(player.verified)).length;
+      const logo=team.logo_name
+        ? `<img src="/team-logos/${encodeURIComponent(team.logo_name)}" alt="Logo ${escapeHtml(team.team_name)}">`
+        : '<span class="admin-team-logo-empty">TIM</span>';
+      return `<button class="admin-team-card" type="button" data-open-team="${team.id}">
+        <span class="admin-team-logo">${logo}</span>
+        <span class="admin-team-card-info"><b>${escapeHtml(team.team_name)}</b><small>${escapeHtml(team.team_type === 'Klub' ? 'Club' : team.team_type === 'Sekolah' ? 'Student' : (team.team_type || 'Club'))} · Username ${escapeHtml(team.username)}</small></span>
+        <span class="admin-team-counts"><b>${team.players.length} PEMAIN</b><b>${team.staff.length} STAF</b>${unverified?`<em>${unverified} BELUM VERIF</em>`:''}</span>
+        <span class="admin-team-open">BUKA <b>↗</b></span>
+      </button>`;
+    }).join(''):'<p class="password-hint">Belum ada tim yang memiliki akun.</p>';
+    renderSelectedTeam();
+  }
+  function renderTeamAccounts() {
+    const teams=Array.isArray(state.teams)?state.teams:[];
+    $('#adminTeamAccounts').innerHTML=teams.length?teams.map(team=>`
+      <details class="admin-account-card">
+        <summary class="admin-account-summary">
+          <span class="admin-team-logo">${team.logo_name
+            ? `<img src="/team-logos/${encodeURIComponent(team.logo_name)}" alt="Logo ${escapeHtml(team.team_name)}">`
+            : `<span class="admin-team-logo-empty">${escapeHtml(team.team_name.trim().slice(0,2).toLocaleUpperCase('id-ID')||'T')}</span>`}</span>
+          <span class="admin-team-card-info"><b>${escapeHtml(team.team_name)}</b><small>${escapeHtml(team.team_type === 'Klub' ? 'Club' : team.team_type === 'Sekolah' ? 'Student' : (team.team_type || 'Club'))} · Username ${escapeHtml(team.username)}</small></span>
+          <span class="admin-team-counts"><b>${team.players.length} PEMAIN</b><b>${team.staff.length} STAF</b></span>
+          <span class="admin-team-open">BUKA <b>↗</b></span>
+        </summary>
+        <div class="admin-account-details">
+          <small class="password-hint">Akun dibuat ${escapeHtml(fmtDate(team.created_at?.slice(0,10)))}</small>
+          <form class="admin-account-form" data-team-username-form data-team-id="${team.id}">
+            <div class="form-field"><label>USERNAME LOGIN</label><input name="username" value="${escapeHtml(team.username)}" required maxlength="254" autocomplete="off"></div>
+            <button class="mini-btn" type="submit">SIMPAN USERNAME</button>
+          </form>
+          <form class="admin-account-form" data-team-reset-form data-team-id="${team.id}">
+            <div class="form-field"><label>RESET PASSWORD</label><input name="password" type="password" required minlength="12" maxlength="200" autocomplete="new-password" placeholder="Password baru (min. 12 karakter)"></div>
+            <button class="mini-btn delete" type="submit">RESET PASSWORD</button>
+          </form>
+        </div>
+      </details>`).join(''):'<p class="password-hint">Belum ada akun peserta. Buat akun melalui formulir di atas.</p>';
+  }
+  function renderSelectedTeam() {
+    const team=(state.teams||[]).find(item=>item.id===state.selectedTeamId);
+    const detail=$('#adminTeamDetail');
+    if(!team){ detail.hidden=true; return; }
+    detail.hidden=false;
+    const logo=team.logo_name
+      ? `<img src="/team-logos/${encodeURIComponent(team.logo_name)}" alt="Logo ${escapeHtml(team.team_name)}">`
+      : '<span class="admin-team-logo-empty">TIM</span>';
+    const teamType = team.team_type === 'Klub' ? 'Club' : team.team_type === 'Sekolah' ? 'Student' : (team.team_type || 'Club');
+    $('#adminTeamDetailHeading').innerHTML=`<span class="admin-team-detail-logo">${logo}</span><div><p class="eyebrow">${escapeHtml(teamType)} · ACCOUNT TIM</p><h2>${escapeHtml(team.team_name)}</h2><small>Username ${escapeHtml(team.username)}</small></div>`;
+    $('#adminTeamPlayerList').innerHTML=team.players.length?team.players.map(player=>{
+      const verified=Boolean(Number(player.verified));
+      const photo=player.photo_name
+        ? `<img src="/api/admin/team-players/${player.id}/photo" alt="Foto ${escapeHtml(player.name)}">`
+        : '<span>FOTO</span>';
+      return `<article class="admin-roster-member">
+        <span class="admin-roster-photo">${photo}</span>
+        <span class="admin-roster-info"><b>#${escapeHtml(player.number)} ${escapeHtml(player.name)}</b><small>${escapeHtml(player.position||'Posisi belum diisi')}</small><small>${escapeHtml(player.birth_place||'Tempat lahir belum diisi')} · ${escapeHtml(fmtDate(player.birth_date))}</small><small>NIK ${escapeHtml(player.nik||'-')}</small></span>
+        <b class="team-verification-badge${verified?' is-verified':''}">${verified?'TERVERIFIKASI':'BELUM VERIF'}</b>
+        <div class="admin-roster-actions"><button class="mini-btn" type="button" data-verify-player="${player.id}" data-next-verification="${!verified}">${verified?'BATAL VERIF':'VERIFIKASI'}</button><button class="mini-btn" type="button" data-edit-team-player="${player.id}">EDIT</button><button class="mini-btn delete" type="button" data-delete-team-player="${player.id}" data-member-name="${escapeHtml(player.name)}">HAPUS</button></div>
+      </article>`;
+    }).join(''):'<p class="password-hint">Tim ini belum memiliki pemain.</p>';
+    $('#adminTeamStaffList').innerHTML=team.staff.length?team.staff.map(member=>`
+      <article class="admin-roster-member staff">
+        ${member.photo_name
+          ? `<span class="admin-roster-photo"><img src="/team-logos/${encodeURIComponent(member.photo_name)}" alt="Foto ${escapeHtml(member.name)}"></span>`
+          : `<span class="admin-roster-avatar">${escapeHtml(String(member.name).trim().slice(0,1).toUpperCase())}</span>`}
+        <span class="admin-roster-info"><b>${escapeHtml(member.name)}</b><small>${escapeHtml(member.role)} · ${escapeHtml(member.position)}</small></span>
+        <div class="admin-roster-actions"><button class="mini-btn" type="button" data-edit-team-staff="${member.id}">EDIT</button><button class="mini-btn delete" type="button" data-delete-team-staff="${member.id}" data-member-name="${escapeHtml(member.name)}">HAPUS</button></div>
+      </article>`).join(''):'<p class="password-hint">Tim ini belum memiliki pelatih atau ofisial.</p>';
   }
   function renderMatchTable() {
     const eventIds=[...new Set(state.matches.map(match=>match.event_id?String(match.event_id):'none'))]
@@ -217,7 +450,7 @@
   function fillMatchTeamOptions(eventId='',homeTeam='',awayTeam='') {
     const category=$('#matchCategory').value;
     const teams=state.event_teams.filter(team=>team.event_id===Number(eventId) &&
-      (!category || !team.event_category || team.event_category===category));
+      team.event_category===category);
     for(const side of ['home','away']) {
       const select=$(`#${side}TeamSelect`);
       const input=$(`#${side}Team`);
@@ -258,35 +491,6 @@
       updateTeamLogoPreview(side,selectedTeam);
     }
   }
-  function fillRegistrationEvents(selected='') {
-    const select=$('#registrationEvent');
-    const previous=selected || select.value;
-    select.innerHTML='<option value="">Pilih event</option>'+state.events.map(event=>`<option value="${event.id}">${escapeHtml(event.title)}</option>`).join('');
-    if(previous && state.events.some(event=>event.id===Number(previous))) select.value=String(previous);
-    if(!select.value && state.events.length) select.value=String(state.events[0].id);
-    renderRegistrations();
-  }
-  function renderRegistrations() {
-    const event=state.events.find(item=>item.id===Number($('#registrationEvent').value));
-    const linkInput=$('#registrationLink');
-    const token=event?.registration_token;
-    linkInput.value=token?`${location.origin}/daftar/${token}`:'';
-    $('#createRegistrationLink').disabled=!event;
-    $('#copyRegistrationLink').disabled=!token;
-    $('#revokeRegistrationLink').disabled=!token;
-    const exportLink=$('#exportRegistrations');
-    exportLink.hidden=!event;
-    exportLink.href=event?`/api/admin/events/${event.id}/participants/export`:'#';
-    const registrations=state.participant_registrations.filter(item=>item.event_id===event?.id);
-    $('#registrationsTable').innerHTML=registrations.length?registrations.map(item=>`<tr>
-      <td><b>${escapeHtml(item.team_name)}</b><br><span>${escapeHtml(item.event_category||'Kategori belum dipilih')}</span><br><a href="/team-logos/${encodeURIComponent(item.logo_name)}" target="_blank" rel="noopener noreferrer">Lihat logo ↗</a>
-        ${item.roster?`<details class="registration-roster-review"><summary>${item.roster.players.length} pemain · ${item.roster.staff.length} pelatih/ofisial</summary><b>PEMAIN</b><ul>${item.roster.players.map(player=>`<li><a href="/team-logos/${encodeURIComponent(player.photo)}" target="_blank" rel="noopener noreferrer">Foto</a> Nama: ${escapeHtml(player.name)} · No punggung: ${escapeHtml(player.number)} · Posisi: ${escapeHtml(player.position)}</li>`).join('')}</ul><b>PELATIH / OFISIAL</b><ul>${item.roster.staff.map(member=>`<li><a href="/team-logos/${encodeURIComponent(member.photo)}" target="_blank" rel="noopener noreferrer">Foto</a> Nama: ${escapeHtml(member.name)} · Jabatan: ${escapeHtml(member.position||'Belum diisi')} · ${escapeHtml(member.role)}</li>`).join('')}</ul></details>`:'<small>Roster belum dikirim.</small>'}
-      </td>
-      <td>${escapeHtml(fmtDate(String(item.created_at||'').slice(0,10)))}</td>
-      <td>${item.status==='pending'?'Menunggu persetujuan':item.status==='approved'?'Disetujui':item.status==='rejected'?'Ditolak':'Diganti impor'}${item.roster_required?'<br><small>Roster lengkap wajib</small>':''}</td>
-      <td>${item.status==='pending'?`<div class="table-actions"><button class="mini-btn" data-edit-registration="${item.id}">Edit</button><button class="mini-btn" data-approve-registration="${item.id}">Setujui</button><button class="mini-btn delete" data-reject-registration="${item.id}">Tolak</button></div>`:item.status==='approved'?`<div class="table-actions"><button class="mini-btn" data-edit-registration="${item.id}">Edit</button><button class="mini-btn delete" data-delete-registration="${item.id}">Hapus tim</button></div>`:'—'}</td>
-    </tr>`).join(''):'<tr><td colspan="4">Belum ada pendaftar untuk event ini.</td></tr>';
-  }
   function fillMatchCategoryOptions(eventId='',selected='') {
     const event=state.events.find(item=>item.id===Number(eventId));
     const categories=event?.categories||[];
@@ -294,8 +498,59 @@
     $('#matchCategory').disabled=!event||!categories.length;
     if(selected) $('#matchCategory').value=selected;
   }
+  function readCategoryBirthYearMinimums() {
+    const rules={...eventCategoryBirthYearMinimums};
+    $('#eventCategoryBirthYearRules').querySelectorAll('[data-category-birth-year]').forEach(input=>{
+      if(input.value) rules[input.dataset.categoryBirthYear]=input.value;
+      else delete rules[input.dataset.categoryBirthYear];
+    });
+    return rules;
+  }
+  function renderCategoryBirthYearRules() {
+    const existingRules=readCategoryBirthYearMinimums();
+    const categories=[...new Set($('#eventCategories').value.split(/[,\n]/).map(value=>value.trim()).filter(Boolean))];
+    eventCategoryBirthYearMinimums={};
+    const currentYear=new Date().getFullYear();
+    $('#eventCategoryBirthYearRules').innerHTML=categories.length?categories.map((category,index)=>{
+      const ruleKey=Object.keys(existingRules).find(name=>name.toLocaleLowerCase('id-ID')===category.toLocaleLowerCase('id-ID'));
+      const value=ruleKey?existingRules[ruleKey]:'';
+      if(value) eventCategoryBirthYearMinimums[category]=value;
+      return `<div class="event-birth-year-rule">
+        <label for="eventBirthYearMinimum${index}">${escapeHtml(category)} · LAHIR MINIMAL TAHUN</label>
+        <input id="eventBirthYearMinimum${index}" data-category-birth-year="${escapeHtml(category)}" type="number" min="1900" max="${currentYear}" step="1" value="${escapeHtml(value)}" placeholder="Tanpa batas">
+      </div>`;
+    }).join(''):'<p class="event-birth-year-empty">Tambahkan kategori di atas untuk mengatur batas tahun lahir.</p>';
+  }
+  function collectCategoryBirthYearMinimums() {
+    return Object.fromEntries([...$('#eventCategoryBirthYearRules').querySelectorAll('[data-category-birth-year]')]
+      .filter(input=>input.value)
+      .map(input=>[input.dataset.categoryBirthYear,Number(input.value)]));
+  }
   function resetEventForm() {
-    $('#eventForm').reset(); $('#eventId').value=''; $('#eventFormTitle').textContent='Tambah event baru'; $('#cancelEventEdit').hidden=true; msg('#eventMessage','');
+    $('#eventForm').reset(); $('#eventId').value=''; eventCategoryBirthYearMinimums={}; renderCategoryBirthYearRules(); $('#eventFormTitle').textContent='Tambah event baru'; $('#cancelEventEdit').hidden=true; msg('#eventMessage','');
+  }
+  async function downloadPlayerNames(eventId, button) {
+    button.disabled=true;
+    msg('#eventExportMessage','Menyiapkan Excel daftar nama pemain...');
+    try {
+      const response=await fetch(`/api/admin/events/${eventId}/player-names/export`,{credentials:'same-origin'});
+      if(!response.ok) {
+        let result={};
+        try { result=await response.json(); } catch {}
+        throw new Error(result.error||`Ekspor gagal (HTTP ${response.status}).`);
+      }
+      const disposition=response.headers.get('content-disposition')||'';
+      const filename=disposition.match(/filename="([^"]+)"/i)?.[1]||`nama-pemain-event-${eventId}.xlsx`;
+      const downloadUrl=URL.createObjectURL(await response.blob());
+      const link=document.createElement('a');
+      link.href=downloadUrl; link.download=filename; document.body.append(link); link.click(); link.remove();
+      setTimeout(()=>URL.revokeObjectURL(downloadUrl),1000);
+      msg('#eventExportMessage','File Excel daftar nama pemain berhasil diunduh.');
+    } catch(error) {
+      msg('#eventExportMessage',error.message,true);
+    } finally {
+      button.disabled=false;
+    }
   }
   function resetMatchForm() {
     $('#matchForm').reset(); $('#matchId').value=''; $('#matchFormTitle').textContent='Tambah pertandingan'; $('#cancelMatchEdit').hidden=true; ['home','away'].forEach(side=>showLogo(side,''));
@@ -325,7 +580,9 @@
   function editEvent(id) {
     const e=state.events.find(x=>x.id===Number(id)); if(!e) return;
     $('#eventId').value=e.id; $('#eventTitle').value=e.title; $('#eventCategory').value=e.category; $('#eventStatus').value=e.status; $('#eventStart').value=e.start_date; $('#eventEnd').value=e.end_date||''; $('#eventLocation').value=e.location; $('#eventDescription').value=e.description;
+    $('#eventMaxPlayers').value=e.max_players_per_team||30;
     $('#eventCategories').value=(e.categories||[]).join('\n');
+    eventCategoryBirthYearMinimums=e.category_birth_year_minimums||{}; $('#eventCategoryBirthYearRules').innerHTML=''; renderCategoryBirthYearRules();
     $('#eventFormTitle').textContent='Edit event'; $('#cancelEventEdit').hidden=false; activatePanel('eventsPanel'); $('#eventForm').scrollIntoView({behavior:'smooth',block:'start'});
   }
   function editMatch(id) {
@@ -353,132 +610,171 @@
   });
   $('#logoutBtn').addEventListener('click',async()=>{try{await api('/api/logout',{method:'POST'});}catch{} showLogin('Anda sudah keluar.');});
   $$('.admin-tab').forEach(b=>b.addEventListener('click',()=>activatePanel(b.dataset.panel)));
-  $('#eventForm').addEventListener('submit',async e=>{
-    e.preventDefault(); const id=$('#eventId').value;
-    const categories=$('#eventCategories').value.split(/[,\n]/).map(value=>value.trim()).filter(Boolean);
-    const data={title:$('#eventTitle').value,category:$('#eventCategory').value,categories,status:$('#eventStatus').value,start_date:$('#eventStart').value,end_date:$('#eventEnd').value,location:$('#eventLocation').value,description:$('#eventDescription').value};
-    try { await api(id?`/api/admin/events/${id}`:'/api/admin/events',{method:id?'PUT':'POST',body:json(data)}); resetEventForm(); await refreshData(); msg('#eventMessage','Event berhasil disimpan.'); }
-    catch(err){msg('#eventMessage',err.message,true);}
-  });
-  $('#cancelEventEdit').addEventListener('click',resetEventForm);
-  $('#registrationEvent').addEventListener('change',()=>renderRegistrations());
-  $('#createRegistrationLink').addEventListener('click',async()=>{
-    const eventId=$('#registrationEvent').value;
-    if(!eventId) return;
-    msg('#registrationLinkMessage','Membuat link pendaftaran...');
-    try {
-      await api(`/api/admin/events/${encodeURIComponent(eventId)}/registration-link`,{method:'PUT'});
-      await refreshData();
-      msg('#registrationLinkMessage','Link aktif. Bagikan link ini kepada calon peserta.');
-    } catch(err) {
-      msg('#registrationLinkMessage',err.message,true);
-    }
-  });
-  $('#copyRegistrationLink').addEventListener('click',async()=>{
-    const value=$('#registrationLink').value;
-    if(!value) return;
-    try {
-      await navigator.clipboard.writeText(value);
-      msg('#registrationLinkMessage','Link berhasil disalin.');
-    } catch {
-      $('#registrationLink').focus();
-      $('#registrationLink').select();
-      msg('#registrationLinkMessage','Link sudah dipilih. Salin dengan Ctrl+C.');
-    }
-  });
-  $('#revokeRegistrationLink').addEventListener('click',async()=>{
-    const eventId=$('#registrationEvent').value;
-    if(!eventId || !confirm('Nonaktifkan link ini? Link yang sudah dibagikan tidak akan bisa digunakan lagi.')) return;
-    try {
-      await api(`/api/admin/events/${encodeURIComponent(eventId)}/registration-link`,{method:'DELETE'});
-      await refreshData();
-      msg('#registrationLinkMessage','Link pendaftaran sudah dinonaktifkan.');
-    } catch(err) {
-      msg('#registrationLinkMessage',err.message,true);
-    }
-  });
-  $('#registrationsTable').addEventListener('click',async event=>{
-    const edit=event.target.closest('[data-edit-registration]');
-    const approve=event.target.closest('[data-approve-registration]');
-    const reject=event.target.closest('[data-reject-registration]');
-    const remove=event.target.closest('[data-delete-registration]');
-    if(remove) {
-      if(!confirm('Hapus tim yang sudah disetujui dari daftar peserta event? Jadwal pertandingan tetap tersimpan.')) return;
-      try {
-        await api(`/api/admin/participant-registrations/${remove.dataset.deleteRegistration}`,{method:'DELETE'});
-        await refreshData();
-        msg('#registrationLinkMessage','Tim dan roster terkait berhasil dihapus dari event.');
-      } catch(err) {
-        msg('#registrationLinkMessage',err.message,true);
-      }
-      return;
-    }
-    if(edit) {
-      const registration=state.participant_registrations.find(item=>item.id===Number(edit.dataset.editRegistration));
-      if(!registration) return;
-      const eventItem=state.events.find(item=>item.id===registration.event_id);
-      const hasFixtures=registration.status==='approved'&&state.matches.some(match=>match.event_id===registration.event_id&&
-        [match.home_team,match.away_team].some(name=>String(name||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID')===
-          registration.team_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID')));
-      $('#registrationEditorTitle').textContent=registration.status==='approved'?'EDIT TIM APPROVED':'EDIT PENDAFTARAN';
-      $('#editRegistrationId').value=registration.id;
-      $('#editRegistrationTeam').value=registration.team_name;
-      $('#editRegistrationCategory').innerHTML=(eventItem?.categories||[]).map(category=>`<option value="${escapeHtml(category)}"${category===registration.event_category?' selected':''}>${escapeHtml(category)}</option>`).join('');
-      $('#editRegistrationCategory').disabled=hasFixtures;
-      $('#editRegistrationCategoryNote').hidden=!hasFixtures;
-      const players=registration.roster?.players||[];
-      const staff=registration.roster?.staff||[];
-      $('#editRegistrationPlayers').innerHTML=players.map((player,index)=>`<fieldset class="registration-edit-entry"><legend>PEMAIN ${index+1}</legend><div class="admin-form-grid"><div class="form-field"><label>NAMA</label><input data-edit-player-name value="${escapeHtml(player.name)}" required maxlength="100"></div><div class="form-field"><label>NO PUNGGUNG</label><input data-edit-player-number type="number" min="0" max="9999" value="${escapeHtml(player.number)}" required></div><div class="form-field"><label>POSISI</label><input data-edit-player-position value="${escapeHtml(player.position)}" required maxlength="60"></div><div class="form-field"><label>FOTO</label><a href="/team-logos/${encodeURIComponent(player.photo)}" target="_blank" rel="noopener noreferrer">Lihat foto pemain ↗</a></div></div></fieldset>`).join('');
-      $('#editRegistrationStaff').innerHTML=staff.map((member,index)=>`<fieldset class="registration-edit-entry"><legend>PELATIH / OFISIAL ${index+1}</legend><div class="admin-form-grid"><div class="form-field"><label>NAMA</label><input data-edit-staff-name value="${escapeHtml(member.name)}" required maxlength="100"></div><div class="form-field"><label>BAGIAN</label><select data-edit-staff-role><option${member.role==='Pelatih'?' selected':''}>Pelatih</option><option${member.role==='Ofisial'?' selected':''}>Ofisial</option></select></div><div class="form-field"><label>JABATAN</label><input data-edit-staff-position value="${escapeHtml(member.position||'')}" required maxlength="60"></div><div class="form-field"><label>FOTO</label><a href="/team-logos/${encodeURIComponent(member.photo)}" target="_blank" rel="noopener noreferrer">Lihat foto staf ↗</a></div></div></fieldset>`).join('');
-      $('#editRegistrationNoRoster').hidden=Boolean(registration.roster);
-      $('#registrationEditor').showModal();
-      return;
-    }
-    const button=approve||reject;
-    if(!button) return;
-    const status=approve?'approved':'rejected';
-    if(status==='rejected'&&!confirm('Tolak pendaftaran tim ini?')) return;
-    try {
-      await api(`/api/admin/participant-registrations/${button.dataset[approve?'approveRegistration':'rejectRegistration']}`,{
-        method:'PUT',
-        body:json({status})
-      });
-      await refreshData();
-      msg('#registrationLinkMessage',status==='approved'?'Tim disetujui dan ditambahkan ke daftar peserta event.':'Pendaftaran ditolak dan dihapus.');
-    } catch(err) {
-      msg('#registrationLinkMessage',err.message,true);
-    }
-  });
-  $('#closeRegistrationEditor').addEventListener('click',()=>$('#registrationEditor').close());
-  $('#editRegistrationForm').addEventListener('submit',async event=>{
+  $('#teamAccountCreateForm').addEventListener('submit',async event=>{
     event.preventDefault();
-    const id=$('#editRegistrationId').value;
-    const players=[...$('#editRegistrationPlayers').querySelectorAll('.registration-edit-entry')].map(row=>({
-      name:row.querySelector('[data-edit-player-name]').value.trim(),
-      number:row.querySelector('[data-edit-player-number]').value,
-      position:row.querySelector('[data-edit-player-position]').value.trim()
-    }));
-    const staff=[...$('#editRegistrationStaff').querySelectorAll('.registration-edit-entry')].map(row=>({
-      name:row.querySelector('[data-edit-staff-name]').value.trim(),
-      role:row.querySelector('[data-edit-staff-role]').value,
-      position:row.querySelector('[data-edit-staff-position]').value.trim()
-    }));
-    const button=$('#saveRegistrationEdit');
+    const form=event.currentTarget;
+    const button=$('button[form="teamAccountCreateForm"]');
     button.disabled=true;
-    msg('#editRegistrationMessage','Menyimpan perubahan...');
+    msg('#teamAccountCreateMessage','Membuat akun peserta...');
     try {
-      await api(`/api/admin/participant-registrations/${encodeURIComponent(id)}/edit`,{
-        method:'PUT',body:json({team_name:$('#editRegistrationTeam').value.trim(),event_category:$('#editRegistrationCategory').value,players,staff})
+      const result=await api('/api/admin/teams',{
+        method:'POST',
+        body:json({
+          team_name:$('#accountTeamName').value,
+          username:$('#accountUsername').value,
+          password:$('#accountPassword').value
+        })
       });
-      $('#registrationEditor').close();
+      form.reset();
       await refreshData();
-      msg('#registrationLinkMessage','Data pendaftaran diperbarui. Silakan setujui jika sudah benar.');
-    } catch(err) {
-      msg('#editRegistrationMessage',err.message,true);
+      msg('#teamAccountCreateMessage',`Akun ${result.team.team_name} berhasil dibuat. Sampaikan username dan password awal secara aman kepada peserta.`);
+    } catch(error) {
+      msg('#teamAccountCreateMessage',error.message,true);
     } finally {
       button.disabled=false;
     }
   });
+  $('#adminTeamAccounts').addEventListener('submit',async event=>{
+    const usernameForm=event.target.closest('[data-team-username-form]');
+    const resetForm=event.target.closest('[data-team-reset-form]');
+    if(!usernameForm&&!resetForm) return;
+    event.preventDefault();
+    const form=usernameForm||resetForm;
+    const button=form.querySelector('button[type="submit"]');
+    if(resetForm&&!confirm('Reset password akun ini? Pemilik akun dan semua sesi aktif akan dikeluarkan. Password lama tidak dapat dipulihkan.')) return;
+    button.disabled=true;
+    try {
+      if(usernameForm) {
+        await api(`/api/admin/teams/${usernameForm.dataset.teamId}/username`,{
+          method:'PUT',
+          body:json({username:usernameForm.elements.username.value})
+        });
+      } else {
+        await api(`/api/admin/teams/${resetForm.dataset.teamId}/reset-password`,{
+          method:'POST',
+          body:json({password:resetForm.elements.password.value})
+        });
+      }
+      await refreshData();
+      msg('#teamAccountMessage',usernameForm?'Username akun berhasil diperbarui.':'Password berhasil direset. Berikan password baru secara aman kepada peserta.');
+    } catch(error) {
+      msg('#teamAccountMessage',error.message,true);
+      button.disabled=false;
+    }
+  });
+  $('#votingConfigForm').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const button=$('#votingConfigForm button[type="submit"]');
+    const file=$('#votingQrisFile').files[0];
+    if(file&&file.size>2*1024*1024) { msg('#votingConfigMessage','Ukuran gambar QRIS maksimal 2 MB.',true); return; }
+    button.disabled=true;
+    msg('#votingConfigMessage','Menyimpan pengaturan pembayaran...');
+    try {
+      await api('/api/admin/voting/config',{method:'PUT',body:json({qris_instructions:$('#votingQrisInstructions').value})});
+      if(file) {
+        await api('/api/admin/voting/qris',{
+          method:'PUT',
+          body:await file.arrayBuffer(),
+          headers:{'Content-Type':file.type}
+        });
+      }
+      $('#votingQrisFile').value='';
+      await refreshData();
+      msg('#votingConfigMessage','Pengaturan QRIS berhasil disimpan.');
+    } catch(error) {
+      msg('#votingConfigMessage',error.message,true);
+    } finally {
+      button.disabled=false;
+    }
+  });
+  $('#removeVotingQris').addEventListener('click',async()=>{
+    if(!confirm('Hapus QRIS? Pengguna tidak dapat membeli voucher sampai QRIS baru diunggah.')) return;
+    try {
+      await api('/api/admin/voting/qris',{method:'DELETE'});
+      await refreshData();
+      msg('#votingConfigMessage','QRIS berhasil dihapus.');
+    } catch(error) {
+      msg('#votingConfigMessage',error.message,true);
+    }
+  });
+  $('#votingManualPointsForm').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const voterId=Number($('#votingManualVoter').value);
+    const deltaPoints=Number($('#votingManualPoints').value);
+    const description=$('#votingManualNote').value.trim();
+    if(!voterId || !Number.isInteger(deltaPoints) || deltaPoints <= 0) {
+      msg('#votingManualPointsMessage','Pilih pemilih dan masukkan jumlah poin yang valid.',true); return;
+    }
+    try {
+      await api('/api/admin/voting/points',{method:'POST',body:json({voter_id:voterId,delta_points:deltaPoints,description})});
+      $('#votingManualPointsForm').reset();
+      await refreshData();
+      msg('#votingManualPointsMessage',`Poin berhasil ditambahkan ke akun pemilih.`);
+    } catch(error) {
+      msg('#votingManualPointsMessage',error.message,true);
+    }
+  });
+  $('#votingCategoriesTable').addEventListener('click',async event=>{
+    const button=event.target.closest('[data-voting-category]');
+    if(!button) return;
+    button.disabled=true;
+    try {
+      await api('/api/admin/voting/categories',{
+        method:'PUT',
+        body:json({
+          event_id:Number(button.dataset.votingCategory),
+          event_category:button.dataset.votingName,
+          is_open:button.dataset.nextOpen==='true'
+        })
+      });
+      await refreshData();
+      msg('#votingCategoryMessage',button.dataset.nextOpen==='true'?'Voting kategori berhasil dibuka.':'Voting kategori berhasil ditutup.');
+    } catch(error) {
+      button.disabled=false;
+      msg('#votingCategoryMessage',error.message,true);
+    }
+  });
+  $('#votingPaymentAccounts').addEventListener('click',event=>{
+    const button=event.target.closest('[data-voting-payment-account]');
+    if(!button) return;
+    state.selectedVotingVoterId=Number(button.dataset.votingPaymentAccount);
+    renderVoting();
+  });
+  $('#backToVotingPaymentAccounts').addEventListener('click',()=>{
+    state.selectedVotingVoterId=null;
+    renderVoting();
+  });
+  $('#votingPaymentsTable').addEventListener('click',async event=>{
+    const button=event.target.closest('[data-voting-payment]');
+    if(!button||button.disabled) return;
+    const decision=button.dataset.votingDecision;
+    const confirmation=decision==='approved'
+      ? 'Bukti pembayaran sudah cocok dan valid? Poin akan langsung masuk ke saldo pemilih.'
+      : 'Tolak transaksi voucher ini?';
+    if(!confirm(confirmation)) return;
+    button.disabled=true;
+    try {
+      await api(`/api/admin/voting/payments/${button.dataset.votingPayment}/review`,{
+        method:'PUT',
+        body:json({status:decision})
+      });
+      await refreshData();
+      msg('#votingPaymentMessage',decision==='approved'?'Pembayaran diverifikasi dan poin sudah ditambahkan.':'Transaksi berhasil ditolak.');
+    } catch(error) {
+      button.disabled=false;
+      msg('#votingPaymentMessage',error.message,true);
+    }
+  });
+  $('#eventForm').addEventListener('submit',async e=>{
+    e.preventDefault(); const id=$('#eventId').value;
+    const categories=$('#eventCategories').value.split(/[,\n]/).map(value=>value.trim()).filter(Boolean);
+    const data={title:$('#eventTitle').value,category:$('#eventCategory').value,categories,category_birth_year_minimums:collectCategoryBirthYearMinimums(),max_players_per_team:Number($('#eventMaxPlayers').value),status:$('#eventStatus').value,start_date:$('#eventStart').value,end_date:$('#eventEnd').value,location:$('#eventLocation').value,description:$('#eventDescription').value};
+    try { await api(id?`/api/admin/events/${id}`:'/api/admin/events',{method:id?'PUT':'POST',body:json(data)}); resetEventForm(); await refreshData(); msg('#eventMessage','Event berhasil disimpan.'); }
+    catch(err){msg('#eventMessage',err.message,true);}
+  });
+  $('#eventCategories').addEventListener('input',renderCategoryBirthYearRules);
+  renderCategoryBirthYearRules();
+  $('#cancelEventEdit').addEventListener('click',resetEventForm);
   $('#matchForm').addEventListener('submit',async e=>{
     e.preventDefault(); const id=$('#matchId').value;
     let status=$('#matchStatus').value;
@@ -576,17 +872,96 @@
     try { await api('/api/admin/settings',{method:'PUT',body:json(data)}); await refreshData(); msg('#settingsMessage','Profil dan kontak berhasil diperbarui.'); }
     catch(err){msg('#settingsMessage',err.message,true);}
   });
+  $('#sponsorForm').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const file=$('#sponsorLogo').files[0];
+    if(!file){msg('#sponsorMessage','Pilih logo sponsor terlebih dahulu.',true);return;}
+    if(file.size>1024*1024){msg('#sponsorMessage','Ukuran logo maksimal 1 MB.',true);return;}
+    const submit=$('#sponsorForm button[type="submit"]');
+    submit.disabled=true;
+    msg('#sponsorMessage','Mengunggah sponsor...');
+    try {
+      const processed=await processSponsorLogo(file);
+      if(processed.blob.size>1024*1024) throw new Error('Logo hasil pemrosesan melebihi 1 MB. Gunakan gambar yang lebih kecil.');
+      const params=new URLSearchParams({name:$('#sponsorName').value,role:$('#sponsorRole').value,link_url:$('#sponsorLink').value});
+      await api(`/api/admin/sponsors?${params}`,{method:'POST',body:processed.blob,headers:{'Content-Type':processed.blob.type}});
+      $('#sponsorForm').reset();
+      await refreshData();
+      const status=processed.removed
+        ? 'Background polos logo dihapus otomatis.'
+        : processed.backgroundAlreadyTransparent
+          ? 'Logo sudah memiliki background transparan.'
+          : processed.backgroundDetected
+            ? 'Tidak ada background terpisah yang perlu dihapus.'
+            : 'Background tidak polos, sehingga dipertahankan agar logo tidak rusak.';
+      msg('#sponsorMessage',`Sponsor berhasil ditambahkan. ${status}`);
+    } catch(err) {
+      msg('#sponsorMessage',err.message,true);
+    } finally {
+      submit.disabled=false;
+    }
+  });
+  $('#sponsorsTable').addEventListener('click',async e=>{
+    const remove=e.target.closest('[data-delete-sponsor]');
+    if(!remove||!confirm('Hapus sponsor ini dari website?')) return;
+    try {
+      await api(`/api/admin/sponsors/${remove.dataset.deleteSponsor}`,{method:'DELETE'});
+      await refreshData();
+      msg('#sponsorMessage','Sponsor berhasil dihapus.');
+    } catch(err) {
+      msg('#sponsorMessage',err.message,true);
+    }
+  });
   $('#passwordForm').addEventListener('submit',async e=>{
     e.preventDefault(); if($('#newPassword').value!==$('#confirmPassword').value){msg('#passwordMessage','Konfirmasi password baru tidak sama.',true);return;}
     try { await api('/api/admin/change-password',{method:'POST',body:json({current_password:$('#currentPassword').value,new_password:$('#newPassword').value})}); $('#passwordForm').reset(); msg('#passwordMessage','Password berhasil diperbarui. Gunakan password baru saat login berikutnya.'); }
     catch(err){msg('#passwordMessage',err.message,true);}
   });
+  $('#adminUsernameForm').addEventListener('submit',async event=>{
+    event.preventDefault();
+    try {
+      const result=await api('/api/admin/change-username',{
+        method:'PUT',
+        body:json({
+          current_password:$('#adminUsernameCurrentPassword').value,
+          new_username:$('#newAdminUsername').value
+        })
+      });
+      $('#adminUsernameForm').reset();
+      showDashboard(result.username);
+      msg('#adminUsernameMessage','Username admin berhasil diperbarui.');
+    } catch(error) {
+      msg('#adminUsernameMessage',error.message,true);
+    }
+  });
   $('#eventsTable').addEventListener('click',async e=>{
     const edit=e.target.closest('[data-edit-event]'), del=e.target.closest('[data-delete-event]');
+    const exportButton=e.target.closest('[data-export-player-names]');
+    if(exportButton) { await downloadPlayerNames(exportButton.dataset.exportPlayerNames,exportButton); return; }
     if(edit) editEvent(edit.dataset.editEvent);
     if(del && confirm('Hapus event ini? Pertandingan yang terkait tetap ada, tetapi hubungan event akan dilepas.')) {
       try { await api(`/api/admin/events/${del.dataset.deleteEvent}`,{method:'DELETE'}); await refreshData(); }
       catch(err){alert(err.message);}
+    }
+  });
+  $('#teamEventRegistrationCards').addEventListener('click',async event=>{
+    const button=event.target.closest('[data-review-team-registration]');
+    if(!button) return;
+    const registration=state.participant_registrations.find(item=>item.id===Number(button.dataset.reviewTeamRegistration));
+    const status=button.dataset.reviewStatus;
+    if(!registration||!['approved','rejected'].includes(status)) return;
+    if(status==='rejected'&&!confirm(`Tolak pendaftaran ${registration.team_name}?`)) return;
+    button.disabled=true;
+    msg('#teamEventRegistrationReviewMessage',status==='approved'?'Menyetujui pendaftaran...':'Menolak pendaftaran...');
+    try {
+      await api(`/api/admin/participant-registrations/${registration.id}`,{method:'PUT',body:json({status})});
+      await refreshData();
+      msg('#teamEventRegistrationReviewMessage',status==='approved'
+        ?`${registration.team_name} disetujui dan sekarang masuk ke daftar peserta event.`
+        :`Pendaftaran ${registration.team_name} ditolak.`);
+    } catch(error) {
+      button.disabled=false;
+      msg('#teamEventRegistrationReviewMessage',error.message,true);
     }
   });
   $('#matchesTable').addEventListener('click',async e=>{
@@ -596,6 +971,142 @@
       try { await api(`/api/admin/matches/${del.dataset.deleteMatch}`,{method:'DELETE'}); await refreshData(); }
       catch(err){alert(err.message);}
     }
+  });
+  $('#adminTeamGrid').addEventListener('click',event=>{
+    const card=event.target.closest('[data-open-team]');
+    if(!card) return;
+    state.selectedTeamId=Number(card.dataset.openTeam);
+    renderSelectedTeam();
+    $('#adminTeamDetail').scrollIntoView({behavior:'smooth',block:'start'});
+  });
+  $('#closeAdminTeamDetail').addEventListener('click',()=>{
+    state.selectedTeamId=null;
+    renderSelectedTeam();
+  });
+  $('#adminTeamDetail').addEventListener('click',async event=>{
+    const verify=event.target.closest('[data-verify-player]');
+    if(verify){
+      verify.disabled=true;
+      msg('#teamPlayerMessage','Memperbarui status verifikasi...');
+      try {
+        const result=await api(`/api/admin/team-players/${verify.dataset.verifyPlayer}/verification`,{
+          method:'PUT',
+          body:json({verified:verify.dataset.nextVerification==='true'})
+        });
+        await refreshData();
+        msg('#teamPlayerMessage',result.participant_account
+          ? `Pemain terverifikasi. Akun peserta: username ${result.participant_account.username}, password ${result.participant_account.password}. Sampaikan secara pribadi.`
+          : 'Status verifikasi pemain berhasil diperbarui.');
+      } catch(error){ msg('#teamPlayerMessage',error.message,true); verify.disabled=false; }
+      return;
+    }
+    const editPlayer=event.target.closest('[data-edit-team-player]');
+    if(editPlayer){
+      const team=(state.teams||[]).find(item=>item.id===state.selectedTeamId);
+      const player=team?.players.find(item=>item.id===Number(editPlayer.dataset.editTeamPlayer));
+      if(!player) return;
+      $('#adminPlayerEditId').value=String(player.id);
+      $('#adminPlayerEditTitle').textContent=`${player.name} · #${player.number}`;
+      $('#adminPlayerEditName').value=player.name||'';
+      $('#adminPlayerEditNumber').value=player.number||0;
+      $('#adminPlayerEditPosition').value=player.position||'';
+      $('#adminPlayerEditBirthPlace').value=player.birth_place||'';
+      $('#adminPlayerEditBirthDate').value=player.birth_date||'';
+      $('#adminPlayerEditNik').value=player.nik||'';
+      $('#adminPlayerEditPhoto').value='';
+      $('#adminPlayerEditMessage').textContent='';
+      $('#adminPlayerEditDialog').showModal();
+      return;
+    }
+    const editStaff=event.target.closest('[data-edit-team-staff]');
+    if(editStaff){
+      const team=(state.teams||[]).find(item=>item.id===state.selectedTeamId);
+      const member=team?.staff.find(item=>item.id===Number(editStaff.dataset.editTeamStaff));
+      if(!member) return;
+      $('#adminStaffEditId').value=String(member.id);
+      $('#adminStaffEditTitle').textContent=member.name;
+      $('#adminStaffEditName').value=member.name||'';
+      $('#adminStaffEditRole').value=member.role||'Pelatih';
+      $('#adminStaffEditPosition').value=member.position||'';
+      $('#adminStaffEditPhoto').value='';
+      $('#adminStaffEditMessage').textContent='';
+      $('#adminStaffEditDialog').showModal();
+      return;
+    }
+    const deletePlayer=event.target.closest('[data-delete-team-player]');
+    if(deletePlayer){
+      if(!confirm(`Hapus pemain ${deletePlayer.dataset.memberName}?`)) return;
+      try { await api(`/api/admin/team-players/${deletePlayer.dataset.deleteTeamPlayer}`,{method:'DELETE'}); await refreshData(); msg('#teamPlayerMessage','Pemain berhasil dihapus.'); }
+      catch(error){ msg('#teamPlayerMessage',error.message,true); }
+      return;
+    }
+    const deleteStaff=event.target.closest('[data-delete-team-staff]');
+    if(deleteStaff){
+      if(!confirm(`Hapus staf ${deleteStaff.dataset.memberName}?`)) return;
+      try { await api(`/api/admin/team-staff/${deleteStaff.dataset.deleteTeamStaff}`,{method:'DELETE'}); await refreshData(); msg('#teamPlayerMessage','Staf berhasil dihapus.'); }
+      catch(error){ msg('#teamPlayerMessage',error.message,true); }
+    }
+  });
+  $('#closeAdminPlayerEdit').addEventListener('click',()=>$('#adminPlayerEditDialog').close());
+  $('#closeAdminStaffEdit').addEventListener('click',()=>$('#adminStaffEditDialog').close());
+  $('#adminPlayerEditDialog').addEventListener('click',event=>{
+    if(event.target===$('#adminPlayerEditDialog')) $('#adminPlayerEditDialog').close();
+  });
+  $('#adminStaffEditDialog').addEventListener('click',event=>{
+    if(event.target===$('#adminStaffEditDialog')) $('#adminStaffEditDialog').close();
+  });
+  $('#adminPlayerEditForm').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const id=$('#adminPlayerEditId').value;
+    const button=$('#adminPlayerEditForm button[type="submit"]');
+    button.disabled=true;
+    try{
+      await api(`/api/admin/team-players/${id}`,{
+        method:'PUT',
+        body:json({
+          name:$('#adminPlayerEditName').value,
+          number:Number($('#adminPlayerEditNumber').value),
+          position:$('#adminPlayerEditPosition').value,
+          birth_place:$('#adminPlayerEditBirthPlace').value,
+          birth_date:$('#adminPlayerEditBirthDate').value,
+          nik:$('#adminPlayerEditNik').value
+        })
+      });
+      const file=$('#adminPlayerEditPhoto').files[0];
+      if(file){
+        if(file.size>2*1024*1024) throw new Error('Foto pemain maksimal 2 MB.');
+        await api(`/api/admin/team-players/${id}/photo`,{method:'PUT',body:file});
+      }
+      $('#adminPlayerEditDialog').close();
+      await refreshData();
+      msg('#teamPlayerMessage','Data pemain berhasil diperbarui dan status verifikasi diatur ulang.');
+    }catch(error){ msg('#adminPlayerEditMessage',error.message,true); }
+    finally{button.disabled=false;}
+  });
+  $('#adminStaffEditForm').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const id=$('#adminStaffEditId').value;
+    const button=$('#adminStaffEditForm button[type="submit"]');
+    button.disabled=true;
+    try{
+      await api(`/api/admin/team-staff/${id}`,{
+        method:'PUT',
+        body:json({
+          name:$('#adminStaffEditName').value,
+          role:$('#adminStaffEditRole').value,
+          position:$('#adminStaffEditPosition').value
+        })
+      });
+      const file=$('#adminStaffEditPhoto').files[0];
+      if(file){
+        if(file.size>2*1024*1024) throw new Error('Foto staf maksimal 2 MB.');
+        await api(`/api/admin/team-staff/${id}/photo`,{method:'PUT',body:file});
+      }
+      $('#adminStaffEditDialog').close();
+      await refreshData();
+      msg('#teamPlayerMessage','Data staf berhasil diperbarui.');
+    }catch(error){ msg('#adminStaffEditMessage',error.message,true); }
+    finally{button.disabled=false;}
   });
   checkSession();
 })();

@@ -1,0 +1,178 @@
+.admin-shell{width:min(1280px,calc(100% - 40px));padding-top:30px}
+.admin-top{align-items:flex-end;padding:0 0 25px;margin-bottom:22px}
+.admin-top>div{max-width:720px}
+.admin-top .admin-kicker{margin:0 0 6px;color:var(--gold);font-size:9px;font-weight:800;letter-spacing:2px}
+.admin-top h1{font-size:clamp(34px,5vw,52px);letter-spacing:.5px}
+.admin-top>div>p:last-child{margin:8px 0 0;color:#a8a397;font-size:12px}
+.admin-back{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:#14130f;font-weight:800;transition:background .2s,border-color .2s}
+.admin-back:hover{border-color:var(--gold);background:#201c13}
+.admin-toolbar{padding:12px 15px;border:1px solid #302c22;border-radius:10px;background:linear-gradient(100deg,#15140f,#10100e)}
+.admin-toolbar p{font-size:11px}
+.admin-logout{border-radius:7px;font-weight:800;transition:background .2s,color .2s}
+.admin-logout:hover{background:var(--gold);color:#111}
+.admin-tabs{position:sticky;top:8px;z-index:5;display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:7px;margin:12px 0 20px;padding:8px;border:1px solid #342f23;border-radius:12px;background:rgba(15,15,13,.94);box-shadow:0 12px 30px rgba(0,0,0,.28);backdrop-filter:blur(14px)}
+.admin-tab{min-height:42px;padding:9px 10px;border-radius:7px;font-size:9px;font-weight:800;letter-spacing:.55px;transition:background .18s,border-color .18s,color .18s,transform .18s}
+.admin-tab:hover{transform:translateY(-1px);border-color:#756039;color:var(--gold2)}
+.admin-tab.active{box-shadow:0 5px 16px rgba(232,195,107,.14)}
+.admin-panel.active{animation:admin-panel-in .22s ease-out}
+.admin-card{overflow:hidden;padding:clamp(17px,2.4vw,27px);border:1px solid #342f23;border-radius:13px;background:radial-gradient(ellipse at 100% 0,rgba(232,195,107,.045),transparent 42%),linear-gradient(145deg,#151411,#10100e 76%);box-shadow:0 12px 28px rgba(0,0,0,.16)}
+.admin-card h2{display:flex;align-items:center;gap:10px;font-size:clamp(23px,3vw,30px);line-height:1.05}
+.admin-card h2:before{width:3px;height:24px;border-radius:4px;background:var(--gold);content:""}
+.admin-card h3{margin:22px 0 10px;font-family:var(--display);font-size:20px}
+.admin-form-grid{column-gap:18px}
+.form-field{margin-bottom:16px}
+.form-field label{font-size:9px}
+.form-field input,.form-field select,.form-field textarea{border-radius:7px;transition:border-color .18s,box-shadow .18s}
+.form-field input:focus,.form-field select:focus,.form-field textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(232,195,107,.1)}
+.admin-btn,.mini-btn{border-radius:7px;transition:transform .18s,background .18s,border-color .18s,color .18s}
+.admin-btn:hover:not(:disabled),.mini-btn:hover{transform:translateY(-1px)}
+.admin-table{min-width:680px;border:1px solid #302c22;border-radius:9px}
+.admin-table th{position:sticky;top:0;background:#191812}
+.admin-table td{line-height:1.55}
+.admin-table tbody tr{transition:background .15s}
+.admin-table tbody tr:hover{background:rgba(232,195,107,.035)}
+.admin-table tbody tr:last-child td{border-bottom:0}
+.table-actions{gap:7px}
+.mini-btn{font-weight:800}
+.admin-team-player-list{gap:10px}
+.admin-account-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,450px),1fr));gap:12px}
+.admin-account-card{overflow:hidden;border:1px solid #302c22;border-radius:13px;background:#11110e;transition:border-color .18s,box-shadow .18s}
+.admin-account-card[open]{border-color:#574a30;box-shadow:0 12px 28px rgba(0,0,0,.16)}
+.admin-account-summary{display:grid;grid-template-columns:92px minmax(0,1fr);align-content:center;align-items:center;gap:12px;min-height:238px;padding:22px;background:linear-gradient(145deg,#191812,#11110f);color:var(--white);cursor:pointer;list-style:none;transition:background .18s}
+.admin-account-summary::-webkit-details-marker{display:none}
+.admin-account-summary::marker{content:""}
+.admin-account-summary:hover{background:linear-gradient(145deg,#201d14,#11110f)}
+.admin-account-summary:focus-visible{outline:2px solid var(--gold2);outline-offset:-3px}
+.admin-account-summary .admin-team-logo{width:92px;height:92px;border-radius:17px}
+.admin-account-summary .admin-team-card-info b{font-size:clamp(22px,2.4vw,30px)}
+.admin-account-summary .admin-team-counts{gap:8px}
+.admin-account-summary .admin-team-counts b{padding:9px 12px;font-size:10px}
+.admin-account-summary .admin-team-open{font-size:11px}
+.admin-account-summary .admin-team-open b{transition:transform .18s}
+.admin-account-card[open] .admin-team-open b{transform:rotate(45deg)}
+.admin-account-details{padding:16px 20px 20px;border-top:1px solid #302c22;background:#10100e}
+.admin-account-details>small{display:block;margin-bottom:10px}
+.admin-account-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px;margin-top:8px}
+.admin-account-form .form-field{margin:0}
+.admin-account-form .mini-btn{min-height:39px}
+.form-message{padding:0 1px}
+.admin-scorer-row select,.admin-scorer-row input{border-radius:6px}
+.admin-match-navigation{padding:14px;border:1px solid #302c22;border-radius:10px;background:#10100e}
+.event-birth-year-rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.event-birth-year-rule{display:grid;gap:6px;padding:10px;border:1px solid #302c22;border-radius:8px;background:#10100e}
+.event-birth-year-rule label{color:#c6c1b6;font-size:9px;font-weight:800}
+.event-birth-year-rule input{width:100%;min-height:40px;padding:9px;border:1px solid #39352a;border-radius:6px;background:#171612;color:var(--white)}
+.event-birth-year-empty{grid-column:1/-1;margin:0;color:#999283;font-size:10px}
+.admin-team-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}
+.admin-team-card{display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center;gap:11px;min-height:150px;padding:14px;border:1px solid #39352a;border-radius:13px;background:linear-gradient(145deg,#191812,#11110f);color:var(--white);text-align:left;cursor:pointer;transition:transform .18s,border-color .18s,box-shadow .18s}
+.admin-team-card:hover{transform:translateY(-3px);border-color:var(--gold);box-shadow:0 12px 28px rgba(232,195,107,.08)}
+.admin-team-logo,.admin-team-detail-logo{display:grid;width:62px;height:62px;place-items:center;overflow:hidden;border:1px solid #574a30;border-radius:12px;background:#090908}
+.admin-team-logo img,.admin-team-detail-logo img{width:100%;height:100%;object-fit:contain;padding:5px}
+.admin-team-logo-empty{color:var(--gold);font:900 16px var(--display)}
+.admin-team-card-info{display:grid;min-width:0;gap:4px}
+.admin-team-card-info b{overflow:hidden;font:900 21px/1 var(--display);text-overflow:ellipsis;text-transform:uppercase;white-space:nowrap}
+.admin-team-card-info small{overflow:hidden;color:#989182;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+.admin-team-counts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.admin-team-counts b,.admin-team-counts em{padding:5px 7px;border:1px solid #39352a;border-radius:999px;color:#bcb4a1;font-size:8px;font-style:normal}
+.admin-team-counts em{border-color:#6b3d34;color:#e99b87}
+.admin-team-open{grid-column:1/-1;display:flex;justify-content:flex-end;color:var(--gold);font-size:9px;font-weight:900;letter-spacing:.7px}
+.admin-team-open b{margin-left:6px;font-size:14px}
+.admin-team-detail{margin-top:18px;padding:18px;border:1px solid #574a30;border-radius:13px;background:#10100e}
+.admin-team-detail-heading{display:flex;align-items:center;gap:14px;margin:14px 0 18px;padding-bottom:16px;border-bottom:1px solid #302c22}
+.admin-team-detail-logo{width:82px;height:82px;flex:0 0 82px}
+.admin-team-detail-heading>div{min-width:0}
+.admin-team-detail-heading .eyebrow{margin:0 0 4px}
+.admin-team-detail-heading h2{margin:0;font-size:30px!important}
+.admin-team-detail-heading h2:before{display:none}
+.admin-team-detail-heading small{color:#999283}
+.admin-team-roster-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.7fr);gap:14px}
+.admin-roster-list{display:grid;gap:8px}
+.admin-roster-member{display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px;border:1px solid #302c22;border-radius:10px;background:#171612}
+.admin-roster-member.staff{grid-template-columns:44px minmax(0,1fr) auto}
+.admin-roster-photo{display:grid;width:58px;height:68px;place-items:center;overflow:hidden;border:1px solid #39352a;border-radius:8px;background:#0b0b09;color:#aaa496;font-size:8px}
+.admin-roster-photo img{width:100%;height:100%;object-fit:cover}
+.admin-roster-avatar{display:grid;width:44px;height:44px;place-items:center;border:1px solid #574a30;border-radius:50%;background:#191812;color:var(--gold);font:900 18px var(--display)}
+.admin-roster-info{display:grid;min-width:0;gap:2px}
+.admin-roster-info b{overflow:hidden;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.admin-roster-info small{overflow:hidden;color:#999283;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+.admin-roster-actions{display:flex;justify-content:flex-end;gap:5px;flex-wrap:wrap}
+.admin-member-dialog{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(700px,calc(100% - 28px));max-height:88vh;overflow:auto;padding:26px;border:1px solid var(--gold);border-radius:12px;background:#11110f;color:var(--white);box-shadow:0 20px 90px #000}
+.admin-member-dialog::backdrop{background:rgba(0,0,0,.82)}
+.admin-member-dialog h2{margin:0 0 18px;font:900 32px/1 var(--display)}
+.team-registration-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px}
+.team-registration-review-card{min-width:0;padding:16px;border:1px solid #39352a;border-radius:12px;background:linear-gradient(145deg,#191812,#11110f);box-shadow:0 6px 18px rgba(0,0,0,.16)}
+.team-registration-review-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:13px;border-bottom:1px solid #302c22}
+.team-registration-review-event{display:grid;min-width:0;gap:5px}
+.team-registration-review-event .eyebrow,.team-registration-review-team .eyebrow{margin:0;color:#a59469;font-size:8px;font-weight:800;letter-spacing:1px}
+.team-registration-review-event h3{margin:0;color:var(--white);font:800 17px/1.2 var(--display);overflow-wrap:anywhere}
+.team-registration-review-logo{display:grid;width:52px;height:52px;flex:0 0 52px;place-items:center;overflow:hidden;border:1px solid #574a30;border-radius:10px;background:#090908;color:var(--gold);font:900 20px var(--display)}
+.team-registration-review-logo img{width:100%;height:100%;object-fit:contain;padding:4px}
+.team-registration-review-team{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 0}
+.team-registration-review-team>div{min-width:0}
+.team-registration-review-team h4{margin:3px 0;color:var(--white);font:900 21px/1.1 var(--display);overflow-wrap:anywhere}
+.team-registration-review-team small{color:#999283;font-size:9px}
+.team-registration-pending{flex:0 0 auto;padding:5px 8px;border:1px solid #6b5730;border-radius:999px;color:var(--gold);font-size:8px;font-weight:900;letter-spacing:.5px}
+.team-registration-review-roster{border-top:1px solid #302c22;border-bottom:1px solid #302c22;color:#c6c1b6;font-size:10px}
+.team-registration-review-roster summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 0;color:var(--gold);cursor:pointer;list-style:none}
+.team-registration-review-roster summary::-webkit-details-marker{display:none}
+.team-registration-review-roster summary:after{content:"+";font-size:16px;font-weight:700}
+.team-registration-review-roster[open] summary:after{content:"−"}
+.team-registration-review-roster summary span{font-size:8px;font-weight:800;letter-spacing:.8px}
+.team-registration-review-roster summary b{color:#c6c1b6;font-size:9px}
+.team-registration-review-groups{display:grid;grid-template-columns:1fr;gap:10px;padding:0 0 12px}
+.team-registration-review-groups section{min-width:0}
+.team-registration-review-groups h4{margin:0 0 6px;color:#999283;font-size:8px;letter-spacing:.7px}
+.team-registration-review-groups ul{display:grid;gap:6px;max-height:320px;overflow:auto;margin:0;padding:0;list-style:none}
+.team-registration-review-groups li.team-registration-member{display:flex;align-items:center;gap:9px;min-width:0;padding:7px;border:1px solid #302c22;border-radius:7px;background:#11110e}
+.team-registration-member-photo{display:grid;width:44px;height:54px;flex:0 0 44px;place-items:center;overflow:hidden;border:1px solid #39352a;border-radius:5px;background:#0b0b09;color:#999283;font-size:7px;font-weight:800}
+.team-registration-member-photo img{width:100%;height:100%;object-fit:cover}
+.team-registration-member-info{display:grid;min-width:0;gap:3px}
+.team-registration-member-info strong{color:#f3efe5;font-size:10px;overflow-wrap:anywhere}
+.team-registration-member-info small{color:#999283;font-size:9px;line-height:1.35;overflow-wrap:anywhere}
+.team-registration-no-roster{margin:0;padding:12px 0;border-top:1px solid #302c22;color:#999283;font-size:10px}
+.team-registration-review-actions{display:flex;gap:8px;padding-top:13px}
+.team-registration-review-actions .mini-btn{min-width:88px;min-height:34px}
+.team-registration-empty{grid-column:1/-1;margin:0;padding:18px;border:1px dashed #574a30;border-radius:10px;color:#999283;text-align:center;font-size:11px}
+.voting-admin-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.voting-admin-stat{padding:16px;border:1px solid #393326;border-radius:9px;background:linear-gradient(145deg,#191710,#10100e)}
+.voting-admin-stat span{display:block;color:#9e9683;font-size:8px;font-weight:800;letter-spacing:.8px}
+.voting-admin-stat strong{display:block;margin-top:6px;color:var(--gold);font:800 27px/.95 var(--display)}
+.voting-qris-preview img{display:block;width:min(220px,100%);max-height:220px;object-fit:contain;margin-top:10px;padding:7px;border:1px solid #39352a;border-radius:6px;background:#fff}
+.voting-admin-status{display:inline-block;padding:3px 7px;border:1px solid #4b432e;border-radius:999px;color:#c5b579;font-size:8px}
+.voting-admin-status.open{border-color:#37593d;color:#9dd6a4}
+.voting-proof-link{color:var(--gold);font-weight:800}
+.voting-review-actions{display:flex;gap:6px;flex-wrap:wrap}
+.voting-payment-accounts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:10px;margin-top:16px}
+.voting-payment-account{display:grid;gap:13px;min-width:0;padding:15px;border:1px solid #39352a;border-radius:11px;background:linear-gradient(145deg,#191812,#11110f);color:var(--white);text-align:left;cursor:pointer;transition:transform .18s,border-color .18s,box-shadow .18s}
+.voting-payment-account:hover,.voting-payment-account[aria-pressed=true]{transform:translateY(-2px);border-color:var(--gold);box-shadow:0 10px 24px rgba(232,195,107,.08)}
+.voting-payment-account-info{display:grid;min-width:0;gap:5px}
+.voting-payment-account-info b{overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+.voting-payment-account-info small{overflow:hidden;color:#999283;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+.voting-payment-account-counts{display:flex;flex-wrap:wrap;gap:6px}
+.voting-payment-account-counts>*{padding:5px 7px;border:1px solid #39352a;border-radius:999px;color:#bcb4a1;font-size:8px;font-style:normal}
+.voting-payment-account-counts em{border-color:#6b5730;color:var(--gold);font-style:normal}
+.voting-payment-account-counts em.pending-review{border-color:#8b4a3e;background:rgba(139,74,62,.12);color:#ffb5a3}
+.voting-payment-account-open{display:flex;justify-content:flex-end;color:var(--gold);font-size:9px;font-weight:900;letter-spacing:.7px}
+.voting-payment-account-open b{margin-left:6px;font-size:14px}
+.voting-payment-detail{margin-top:18px;padding:17px;border:1px solid #574a30;border-radius:11px;background:#10100e}
+.voting-payment-account-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:15px 0;padding-bottom:14px;border-bottom:1px solid #302c22}
+.voting-payment-account-heading>div{min-width:0}
+.voting-payment-account-heading .eyebrow{margin:0 0 4px;color:#a59469;font-size:8px;font-weight:800;letter-spacing:1px}
+.voting-payment-account-heading h3{margin:0 0 4px;font-size:23px}
+.voting-payment-account-heading small,.voting-payment-account-heading>span{color:#999283;font-size:9px}
+.voting-payment-account:focus-visible,.voting-payment-detail .mini-btn:focus-visible{outline:2px solid var(--gold2);outline-offset:3px}
+.admin-match-filter-group nav{gap:7px}
+.admin-match-filter-group nav button{border-radius:999px}
+.admin-match-filter-group nav button.active{box-shadow:0 3px 12px rgba(232,195,107,.12)}
+.login-wrap{border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.3)}
+.login-wrap .admin-btn{border-radius:8px}
+.admin-back:focus-visible,.admin-tab:focus-visible,.admin-btn:focus-visible,.mini-btn:focus-visible,.admin-logout:focus-visible{outline:2px solid var(--gold2);outline-offset:3px}
+@keyframes admin-panel-in{from{opacity:.55;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:1000px){.admin-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1000px){.voting-admin-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1000px){.admin-team-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-team-roster-columns{grid-template-columns:1fr}}
+@media(max-width:650px){.admin-shell{width:calc(100% - 24px);padding-top:20px}.admin-top{align-items:flex-start;flex-direction:column;gap:15px}.admin-top h1{font-size:36px}.admin-back{min-height:36px}.admin-tabs{top:4px;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:6px}.admin-tab{min-height:39px;padding:8px 5px;font-size:8px;letter-spacing:.25px}.admin-card{padding:16px;border-radius:11px}.admin-table{min-width:620px}.admin-table th,.admin-table td{padding:10px 9px}.admin-account-grid{grid-template-columns:1fr}.admin-account-summary{grid-template-columns:68px minmax(0,1fr);min-height:200px;padding:16px}.admin-account-summary .admin-team-logo{width:68px;height:68px}.admin-account-details{padding:14px}.admin-account-form{grid-template-columns:1fr}.admin-account-form .mini-btn{width:100%}.voting-admin-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.voting-admin-stat{padding:12px}.voting-admin-stat strong{font-size:23px}}
+@media(max-width:650px){.voting-payment-accounts{grid-template-columns:1fr}.voting-payment-detail{padding:12px}.voting-payment-account-heading{align-items:flex-start;flex-direction:column;gap:7px}}
+@media(max-width:500px){.team-registration-review-card{padding:13px}.team-registration-review-team h4{font-size:19px}}
+@media(prefers-reduced-motion:reduce){.admin-panel.active{animation:none}.admin-tab,.admin-btn,.mini-btn{transition:none}}
+@media(max-width:650px){.admin-team-grid{grid-template-columns:1fr}.admin-team-card{grid-template-columns:54px minmax(0,1fr)}.admin-team-logo{width:54px;height:54px}.admin-team-detail{padding:12px}.admin-team-detail-logo{width:68px;height:68px;flex-basis:68px}.admin-team-detail-heading h2{font-size:25px!important}.admin-roster-member{grid-template-columns:50px minmax(0,1fr);align-items:start}.admin-roster-member.staff{grid-template-columns:44px minmax(0,1fr)}.admin-roster-photo{width:50px;height:60px}.admin-roster-member>.team-verification-badge{grid-column:2}.admin-roster-actions{grid-column:1/-1}.admin-member-dialog{padding:20px 15px}}

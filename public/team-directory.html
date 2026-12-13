@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080808">
+  <title>Daftar Tim — IFL Event</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/nav.css">
+  <link rel="stylesheet" href="/rosters.css?v=10">
+  <script src="/team-directory.js?v=13" defer></script>
+  <script src="/team-nav.js" defer></script>
+</head>
+<body class="registration-body">
+  <div class="topline"></div>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="IFL Event beranda">
+      <img src="/assets/ifl-event-logo.jpeg" alt="Logo IFL Event">
+      <span><b>IFL <i>EVENT</i></b><small>FUTSAL • COMMUNITY • COMPETITION</small></span>
+    </a>
+    <button class="menu-toggle" id="menuToggle" aria-label="Buka menu" aria-expanded="false">☰</button>
+    <nav id="mainNav">
+      <a href="/#event">Event</a>
+      <a href="/#academy">Academy</a>
+      <a href="/tim">Tim</a>
+      <a href="/#kontak">Kontak</a>
+      <a href="/akun-peserta">ID CARD</a>
+      <a class="nav-login-link" id="teamLoginNav" href="/login-tim">LOGIN <span aria-hidden="true">↗</span></a>
+      <a class="nav-login-link" id="teamProfileNav" href="/login-tim" hidden>PROFIL <span aria-hidden="true">↗</span></a>
+      <button class="nav-logout-link" id="teamLogoutNav" type="button" hidden>KELUAR ↗</button>
+    </nav>
+  </header>
+  <main class="team-directory-shell">
+    <section id="teamDirectoryView" class="team-directory-view">
+    <section class="team-directory-hero">
+      <div class="team-directory-copy">
+        <p class="eyebrow"><span class="live-dot"></span> IFL EVENT · TEAM DIRECTORY</p>
+        <h1>MEET THE<br><span>COMPETITORS.</span></h1>
+        <p>Kenali skuad, pelatih, dan ofisial yang membangun komunitas futsal IFL Event.</p>
+        <a class="btn btn-gold" href="/login-tim">GABUNGKAN TIM ↗</a>
+      </div>
+      <div class="team-directory-stats">
+        <div><b id="directoryCount">—</b><span>REGISTERED TEAMS</span></div>
+        <div><b id="memberCount">—</b><span>PEMAIN & STAF</span></div>
+        <small>ONE TEAM<br>ONE DREAM</small>
+      </div>
+    </section>
+    <div class="team-directory-tools">
+      <div>
+        <p class="eyebrow">KENALI KOMUNITAS</p><h2>DAFTAR <span>TIM</span></h2>
+        <nav class="team-directory-type-tabs" aria-label="Pilih jenis tim">
+          <button class="team-directory-type-tab active" type="button" data-team-type="Club" aria-pressed="true">CLUB <span class="team-directory-type-count">0</span></button>
+          <button class="team-directory-type-tab" type="button" data-team-type="Student" aria-pressed="false">STUDENT <span class="team-directory-type-count">0</span></button>
+        </nav>
+      </div>
+      <label class="team-search"><span>CARI TIM</span><input id="teamSearch" type="search" placeholder="Ketik nama tim..." autocomplete="off"></label>
+    </div>
+    <section id="teamDirectory" class="team-directory-grid" aria-live="polite">
+      <p class="team-list-empty">Memuat daftar tim...</p>
+    </section>
+    </section>
+    <section id="teamProfileView" class="team-profile-page" aria-live="polite" hidden></section>
+  </main>
+  <dialog class="player-profile-dialog" id="playerProfileDialog" aria-labelledby="playerProfileName">
+    <button class="dialog-close" id="closePlayerProfile" type="button" aria-label="Tutup profil pemain">×</button>
+    <div id="playerProfileContent"></div>
+  </dialog>
+  <footer class="site-footer"><a class="footer-brand" href="/">IFL<span>EVENT</span></a><p>BUILT FOR THE GAME. ROOTED IN THE COMMUNITY.</p><span>© <span id="year"></span> IFL Event × Proton Academy Pontianak</span></footer>
+</body>
+</html>

@@ -41,6 +41,13 @@ test('stores group results, creates a bracket, and advances winners automaticall
     status TEXT NOT NULL DEFAULT 'pending',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     reviewed_at TEXT
+  );
+  CREATE TABLE sponsors (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    logo_name TEXT NOT NULL UNIQUE,
+    link_url TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`);
   legacyDb.close();
   const port = await unusedPort();
@@ -51,6 +58,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
       PORT: String(port),
       DATA_DIR: dataDir,
       NODE_ENV: 'test',
+      LINK_REGISTRATION_ENABLED: 'true',
       SESSION_SECRET: 'test-only-session-secret-with-more-than-32-characters',
       ADMIN_USERNAME: 'competition-test',
       ADMIN_PASSWORD: 'competition-test-password'
@@ -135,6 +143,39 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.equal(Object.hasOwn(registrationInfo.event, 'registration_token'), false);
 
     const logo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lWQAAAAASUVORK5CYII=', 'base64');
+    const emptySponsors = await request('/api/public');
+    assert.deepEqual(emptySponsors.sponsors, []);
+    const invalidSponsorUrl = new URLSearchParams({
+      name: 'Sponsor Tidak Valid',
+      link_url: 'javascript:alert(1)'
+    });
+    const invalidSponsorResponse = await fetch(`${baseUrl}/api/admin/sponsors?${invalidSponsorUrl}`, {
+      method: 'POST',
+      headers: { Cookie: cookie, Origin: baseUrl, 'Content-Type': 'image/png' },
+      body: logo
+    });
+    assert.equal(invalidSponsorResponse.status, 400);
+    const sponsorQuery = new URLSearchParams({
+      name: 'Sponsor Uji',
+      role: 'Official Sport Wear Partner',
+      link_url: 'https://instagram.com/sponsor-uji'
+    });
+    const sponsor = await request(`/api/admin/sponsors?${sponsorQuery}`, {
+      method: 'POST',
+      body: logo,
+      headers: { 'Content-Type': 'image/png' }
+    });
+    assert.equal(sponsor.name, 'Sponsor Uji');
+    assert.equal(sponsor.role, 'Official Sport Wear Partner');
+    assert.equal(sponsor.link_url, 'https://instagram.com/sponsor-uji');
+    assert.equal((await fetch(`${baseUrl}/team-logos/${sponsor.logo_name}`)).status, 200);
+    assert.equal((await request('/api/public')).sponsors[0].id, sponsor.id);
+    assert.equal((await request('/api/public')).sponsors[0].role, 'Official Sport Wear Partner');
+    assert.equal((await request('/api/admin/data')).sponsors[0].name, 'Sponsor Uji');
+    await request(`/api/admin/sponsors/${sponsor.id}`, { method: 'DELETE' });
+    assert.deepEqual((await request('/api/public')).sponsors, []);
+    assert.equal((await fetch(`${baseUrl}/team-logos/${sponsor.logo_name}`)).status, 404);
+
     const submitRegistration = (teamName = 'Tim Pendaftar') => fetch(
       `${baseUrl}/api/public/registrations/${registrationLink.token}?team_name=${encodeURIComponent(teamName)}`,
       {
@@ -520,7 +561,10 @@ test('stores group results, creates a bracket, and advances winners automaticall
       method: 'PUT',
       body: JSON.stringify({
         event_category: 'U-15',
-        players: [{ name: 'Pemain Utama', number: 9999, position: 'Flank' }],
+        players: [{
+          name: 'Pemain Utama', number: 9999, position: 'Flank',
+          birth_info: 'Pontianak, 20 April 2009'
+        }],
         staff: [
           { name: 'Pelatih Utama', role: 'Pelatih', position: 'Pelatih kepala' },
           { name: 'Ofisial Utama', role: 'Ofisial', position: 'Manajer tim' }
@@ -532,7 +576,10 @@ test('stores group results, creates a bracket, and advances winners automaticall
       body: JSON.stringify({
         team_name: 'tim foto edit',
         event_category: 'Open',
-        players: [{ name: 'pemain hasil edit', number: 11, position: 'anchor' }],
+        players: [{
+          name: 'pemain hasil edit', number: 11, position: 'anchor',
+          birth_info: 'Singkawang, 21 Mei 2008'
+        }],
         staff: [
           { name: 'pelatih hasil edit', role: 'Pelatih', position: 'pelatih kepala' },
           { name: 'ofisial hasil edit', role: 'Ofisial', position: 'manajer tim' }
@@ -550,10 +597,58 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.equal(approvedTeam.players[0].name, 'Pemain Hasil Edit');
     assert.equal(approvedTeam.players[0].number, 11);
     assert.equal(approvedTeam.players[0].position, 'Anchor');
+    assert.equal(approvedTeam.players[0].birth_info, 'Singkawang, 21 Mei 2008');
     assert.ok(approvedTeam.players[0].photo);
     assert.equal(approvedTeam.staff[1].name, 'Ofisial Hasil Edit');
     assert.equal(approvedTeam.staff[1].position, 'Manajer Tim');
     assert.equal((await fetch(`${baseUrl}/team-logos/${approvedTeam.players[0].photo}`)).status, 200);
+    const participantsExportResponse = await fetch(
+      `${baseUrl}/api/admin/events/${rosterEvent.id}/participants/export`,
+      { headers: { Cookie: cookie } }
+    );
+    assert.equal(participantsExportResponse.status, 200);
+    const participantsWorkbook = new ExcelJS.Workbook();
+    await participantsWorkbook.xlsx.load(Buffer.from(await participantsExportResponse.arrayBuffer()));
+    assert.equal(participantsWorkbook.getWorksheet('Peserta').getCell('A2').value, 'Tim Foto Edit');
+    const categorySheet = participantsWorkbook.getWorksheet('Open');
+    assert.equal(categorySheet.getCell('A1').value, 'Event Roster Test · Open');
+    assert.equal(categorySheet.getCell('B2').value, 'Tim Foto Edit');
+    assert.equal(categorySheet.getCell('B6').value, 'Pemain Hasil Edit');
+    assert.equal(categorySheet.getCell('E6').value, 'Singkawang, 21 Mei 2008');
+    assert.ok(categorySheet.getCell('F6').value);
+    assert.equal(categorySheet.getImages().length, 4);
+    assert.equal(categorySheet.getCell('B9').value, 'Pelatih Hasil Edit');
+    await request(`/api/admin/participant-registrations/${rosterRegistration.registration_id}/edit`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        team_name: 'Tim Foto Edit',
+        event_category: 'Open',
+        players: [{ name: 'Pemain Hasil Edit', number: 11, position: 'Anchor', birth_info: '' }],
+        staff: [
+          { name: 'Pelatih Hasil Edit', role: 'Pelatih', position: 'Pelatih Kepala' },
+          { name: 'Ofisial Hasil Edit', role: 'Ofisial', position: 'Manajer Tim' }
+        ]
+      })
+    });
+    const rosterWithoutBirthInfo = await request(`/api/public/events/${rosterEvent.id}`);
+    assert.equal(rosterWithoutBirthInfo.participants[0].players[0].birth_info, '');
+    await request(`/api/admin/participant-registrations/${rosterRegistration.registration_id}/edit`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        team_name: 'Tim Foto Edit',
+        event_category: 'Open',
+        players: [{
+          name: 'Pemain Hasil Edit', number: 11, position: 'Anchor',
+          birth_info: 'pontianak, 20 APRIL 2008'
+        }],
+        staff: [
+          { name: 'Pelatih Hasil Edit', role: 'Pelatih', position: 'Pelatih Kepala' },
+          { name: 'Ofisial Hasil Edit', role: 'Ofisial', position: 'Manajer Tim' }
+        ]
+      })
+    });
+    const rosterWithBirthInfo = await request(`/api/public/events/${rosterEvent.id}`);
+    assert.equal(rosterWithBirthInfo.participants[0].players[0].birth_info, 'Pontianak, 20 April 2008');
 
     const invalidScorerMatch = await fetch(`${baseUrl}/api/admin/matches`, {
       method: 'POST',
@@ -571,7 +666,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
         home_score: 2,
         away_score: 0,
         status: 'Selesai',
-        phase: 'other',
+        phase: 'group',
         scorers: {
           home: [{ player_id: approvedTeam.players[0].id, goals: 1 }],
           away: []
@@ -614,7 +709,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
         home_score: 2,
         away_score: 0,
         status: 'Selesai',
-        phase: 'other',
+        phase: 'group',
         scorers: {
           home: [
             { player_id: approvedTeam.players[0].id, goals: 1, minute: 5, half: 'first' },
@@ -640,7 +735,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
         home_score: 2,
         away_score: 0,
         status: 'Selesai',
-        phase: 'other',
+        phase: 'group',
         scorers: {
           home: [
             { player_id: approvedTeam.players[0].id, goals: 1, minute: 5, half: 'first' },
@@ -723,7 +818,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
         home_score: 1,
         away_score: 0,
         status: 'Selesai',
-        phase: 'other',
+        phase: 'knockout',
         scorers: {
           home: [{ player_id: editedTeam.players[0].id, goals: 1 }],
           away: []
@@ -731,7 +826,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
       })
     });
     const updatedLeaderboard = await request(`/api/public/events/${rosterEvent.id}`);
-    assert.deepEqual(updatedLeaderboard.leaderboard.Open.map(row => [row.name, row.goals]), [['Pemain Setelah Edit', 3]]);
+    assert.deepEqual(updatedLeaderboard.leaderboard.Open.map(row => [row.name, row.goals]), [['Pemain Setelah Edit', 1]]);
     assert.equal(updatedLeaderboard.leaderboard.Open[0].photo, editedTeam.players[0].photo);
     assert.equal(updatedLeaderboard.matches.find(match => match.id === nextScorerMatch.id).scorers.home[0].name, 'Pemain Setelah Edit');
   } finally {

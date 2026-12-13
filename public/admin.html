@@ -1,12 +1,11 @@
 <!doctype html>
 <html lang="id">
-<head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-  <title>Admin Panel — IFL Event</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/rosters.css"><script src="/admin.js" defer></script>
+  <title>Admin Panel — IFL Event</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/rosters.css?v=3"><link rel="stylesheet" href="/admin.css?v=10"><link rel="stylesheet" href="/player-pass.css?v=4"><script src="/image-processing.js" defer></script><script src="/admin.js?v=18" defer></script><script src="/admin-pass.js?v=4" defer></script>
 </head>
 <body class="admin-body">
   <main class="admin-shell">
-    <header class="admin-top"><div><h1>IFL <span>CONTROL ROOM</span></h1><p>PANEL ADMIN RESMI · KELOLA EVENT, FIXTURE & HASIL</p></div><a class="admin-back" href="/">← LIHAT WEBSITE</a></header>
+    <header class="admin-top"><div><p class="admin-kicker">IFL EVENT · ADMINISTRATION</p><h1>CONTROL <span>ROOM</span></h1><p>Kelola event, tim, jadwal, hasil, dan profil dalam satu panel.</p></div><a class="admin-back" href="/">← LIHAT WEBSITE</a></header>
     <section id="loginView" class="login-wrap">
       <img src="/assets/ifl-event-logo.jpeg" alt="Logo IFL Event"><h2>ADMIN LOGIN</h2><p>Masuk untuk mengelola informasi resmi IFL Event.</p>
       <form id="loginForm">
@@ -21,10 +20,88 @@
       <div class="admin-toolbar"><p id="welcomeText">Selamat datang, admin.</p><button id="logoutBtn" class="admin-logout" type="button">KELUAR ↗</button></div>
       <div class="admin-tabs" role="tablist">
         <button class="admin-tab active" data-panel="eventsPanel" type="button">EVENT</button>
+        <button class="admin-tab" data-panel="teamPlayersPanel" type="button">TIM & PEMAIN</button>
+        <button class="admin-tab" data-panel="playerPassPanel" type="button">ANGGOTA & DIGITAL</button>
+        <button class="admin-tab" data-panel="teamAccountsPanel" type="button">AKUN PESERTA</button>
         <button class="admin-tab" data-panel="matchesPanel" type="button">PERTANDINGAN & SKOR</button>
+        <button class="admin-tab" data-panel="votingPanel" type="button">VOTING</button>
+        <button class="admin-tab" data-panel="sponsorsPanel" type="button">SPONSOR</button>
         <button class="admin-tab" data-panel="settingsPanel" type="button">KONTAK & PROFIL</button>
-        <button class="admin-tab" data-panel="passwordPanel" type="button">GANTI PASSWORD</button>
+        <button class="admin-tab" data-panel="passwordPanel" type="button">AKUN ADMIN</button>
       </div>
+      <section id="teamPlayersPanel" class="admin-panel">
+        <div class="admin-card">
+          <h2>Daftar tim &amp; roster</h2>
+          <p class="password-hint">Mulai dari pilihan tim. Klik logo atau kartu tim untuk membuka pemain, pelatih, dan ofisial beserta tombol verifikasi, edit, dan hapus.</p>
+          <div id="teamPlayerReviews" hidden></div>
+          <div id="adminTeamGrid" class="admin-team-grid"></div>
+          <section id="adminTeamDetail" class="admin-team-detail" hidden>
+            <button id="closeAdminTeamDetail" class="mini-btn" type="button">← SEMUA TIM</button>
+            <header id="adminTeamDetailHeading" class="admin-team-detail-heading"></header>
+            <div class="admin-team-roster-columns">
+              <section><h3>PEMAIN</h3><div id="adminTeamPlayerList" class="admin-roster-list"></div></section>
+              <section><h3>PELATIH &amp; OFISIAL</h3><div id="adminTeamStaffList" class="admin-roster-list"></div></section>
+            </div>
+          </section>
+          <p class="form-message" id="teamPlayerMessage" role="status"></p>
+        </div>
+      </section>
+      <section id="playerPassPanel" class="admin-panel">
+        <div id="passAdminStats" class="pass-stats" aria-live="polite"></div>
+        <div class="admin-card pass-admin-card">
+          <h2>Daftarkan anggota manual</h2>
+          <p class="password-hint">Pemain terverifikasi serta pelatih/ofisial dari roster akun tim otomatis mendapat akun individu dan ID Card. Username awal memakai nama anggota (contoh: Aditya Nugraha menjadi aditya.nugraha); password pemain memakai tanggal lahir (YYYY-MM-DD), sedangkan pelatih/ofisial/anggota manual memakai 12345678.</p>
+          <form id="passMemberCreateForm">
+            <div class="admin-form-grid">
+              <div class="form-field"><label for="passMemberName">NAMA LENGKAP *</label><input id="passMemberName" maxlength="100" required></div>
+              <div class="form-field"><label for="passMemberRole">ROLE *</label><select id="passMemberRole"><option value="player">Pemain</option><option value="coach">Pelatih</option><option value="official">Official</option></select></div>
+              <div class="form-field"><label for="passMemberTeam">TIM</label><select id="passMemberTeam"><option value="">Pilih tim terdaftar</option></select></div>
+              <div class="form-field"><label for="passMemberTeamName">ATAU NAMA TIM</label><input id="passMemberTeamName" maxlength="100" placeholder="Tim di luar akun roster"></div>
+              <div class="form-field"><label for="passMemberNumber">NOMOR PUNGGUNG</label><input id="passMemberNumber" type="number" min="0" max="9999"></div>
+              <div class="form-field"><label for="passMemberPosition">POSISI / JABATAN</label><input id="passMemberPosition" maxlength="60"></div>
+              <div class="form-field full"><label for="passMemberPhoto">FOTO ANGGOTA (PNG, JPG, WEBP · MAKS. 2 MB)</label><input id="passMemberPhoto" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"></div>
+            </div>
+            <button class="admin-btn" type="submit">TAMBAH ANGGOTA ↗</button><p class="form-message" id="passMemberCreateMessage" role="status"></p>
+          </form>
+        </div>
+        <div class="admin-card pass-admin-card">
+          <h2>Anggota &amp; kartu digital</h2>
+          <p class="password-hint">Username ditampilkan di daftar. Password lama tidak dapat dibaca karena disimpan sebagai hash; gunakan menu kredensial untuk mengatur password baru.</p>
+          <div id="passAccountCredentialNotice" class="pass-link-notice pass-account-credentials" role="status" hidden></div>
+          <div id="passTeamsGrid" class="admin-team-grid pass-teams-grid"></div>
+          <section id="passTeamDetail" class="admin-team-detail pass-team-detail" hidden>
+            <button id="backPassTeams" class="mini-btn" type="button">← SEMUA TIM</button>
+            <header id="passTeamDetailHeading" class="admin-team-detail-heading"></header>
+          <div class="pass-filter-row">
+            <input id="passMemberSearch" type="search" aria-label="Cari anggota" placeholder="Cari nama, ID, atau tim">
+            <select id="passMemberRoleFilter" aria-label="Filter role"><option value="">Semua role</option><option value="player">Pemain</option><option value="coach">Pelatih</option><option value="official">Official</option></select>
+            <select id="passMemberStatusFilter" aria-label="Filter status"><option value="">Semua status</option><option value="active">Aktif</option><option value="inactive">Nonaktif</option></select>
+          </div>
+          <div class="admin-table-wrap"><table class="admin-table pass-table"><thead><tr><th>ANGGOTA</th><th>ROLE</th><th>AKUN PESERTA</th><th>ID CARD</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody id="passMembersTable"></tbody></table></div>
+          </section>
+          <p class="form-message" id="passMemberMessage" role="status"></p>
+          <div id="passCardLinkNotice" class="pass-link-notice" hidden></div>
+        </div>
+      </section>
+      <section id="teamAccountsPanel" class="admin-panel">
+        <div class="admin-card">
+          <h2>Buat akun peserta</h2>
+          <p class="password-hint">Hanya admin yang dapat membuat akun. Berikan username dan password awal kepada peserta secara langsung.</p>
+          <form id="teamAccountCreateForm" class="admin-form-grid">
+            <div class="form-field"><label for="accountTeamName">NAMA TIM *</label><input id="accountTeamName" required maxlength="100" autocomplete="organization"></div>
+            <div class="form-field"><label for="accountUsername">USERNAME *</label><input id="accountUsername" required maxlength="254" autocomplete="off"></div>
+            <div class="form-field"><label for="accountPassword">PASSWORD AWAL *</label><input id="accountPassword" type="password" required minlength="12" maxlength="200" autocomplete="new-password"></div>
+          </form>
+          <button class="admin-btn" type="submit" form="teamAccountCreateForm">BUAT AKUN ↗</button>
+          <p class="form-message" id="teamAccountCreateMessage" role="status"></p>
+          <small class="password-hint">Password tidak dapat dilihat kembali setelah disimpan. Gunakan reset password jika peserta kehilangan akses.</small>
+        </div>
+        <div class="admin-card">
+          <h2>Kelola akun peserta</h2>
+          <div id="adminTeamAccounts" class="admin-account-grid"></div>
+          <p class="form-message" id="teamAccountMessage" role="status"></p>
+        </div>
+      </section>
       <section id="eventsPanel" class="admin-panel active">
         <div class="admin-card"><h2 id="eventFormTitle">Tambah event baru</h2><form id="eventForm"><input type="hidden" id="eventId">
           <div class="admin-form-grid">
@@ -32,28 +109,40 @@
             <div class="form-field"><label for="eventCategory">KATEGORI</label><select id="eventCategory"><option>Turnamen</option><option>Friendly Match</option><option>Akademi</option><option>Expo</option><option>Seminar</option><option>Komunitas</option></select></div>
             <div class="form-field"><label for="eventStatus">STATUS</label><select id="eventStatus"><option>Akan Datang</option><option>Pendaftaran Dibuka</option><option>Berlangsung</option><option>Selesai</option></select></div>
             <div class="form-field full"><label for="eventCategories">KATEGORI PERTANDINGAN / DIVISI</label><textarea id="eventCategories" maxlength="1000" placeholder="Contoh: U-12, U-15, U-17, Umum (pisahkan dengan koma atau baris baru)"></textarea><small class="password-hint">Buat maksimal 20 kategori untuk event ini. Pertandingan dapat dimasukkan ke salah satu kategori.</small></div>
+            <div class="form-field full"><label>BATAS TAHUN LAHIR MINIMAL</label><div id="eventCategoryBirthYearRules" class="event-birth-year-rules" aria-live="polite"></div><small class="password-hint">Opsional per kategori. Pemain harus lahir pada atau setelah tahun yang ditentukan.</small></div>
+            <div class="form-field"><label for="eventMaxPlayers">MAKS. PEMAIN PER TIM (EVENT INI) *</label><input id="eventMaxPlayers" type="number" min="1" max="30" step="1" value="30" required><small class="password-hint">Berlaku untuk setiap tim pada event ini. Maksimal 30 pemain.</small></div>
             <div class="form-field"><label for="eventStart">TANGGAL MULAI *</label><input id="eventStart" type="date" required></div>
             <div class="form-field"><label for="eventEnd">TANGGAL SELESAI</label><input id="eventEnd" type="date"></div>
             <div class="form-field full"><label for="eventLocation">LOKASI</label><input id="eventLocation" maxlength="160" placeholder="GOR / lapangan, Pontianak"></div>
             <div class="form-field full"><label for="eventDescription">DESKRIPSI</label><textarea id="eventDescription" maxlength="2000" placeholder="Informasi singkat event, pendaftaran, kategori peserta..."></textarea></div>
           </div><button class="admin-btn" type="submit">SIMPAN EVENT ↗</button> <button class="admin-btn secondary" id="cancelEventEdit" type="button" hidden>BATAL EDIT</button><p class="form-message" id="eventMessage" role="status"></p>
         </form></div>
-        <div class="admin-card"><h2>Daftar event</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>EVENT</th><th>TANGGAL</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody id="eventsTable"></tbody></table></div></div>
-          <div class="admin-card"><h2>Pendaftaran tim lewat link</h2>
-            <p class="password-hint">Buat link khusus event untuk dibagikan ke calon peserta. Form meminta kategori, logo tim, foto dan data pemain, pelatih, serta ofisial. Tim ditampilkan setelah roster disetujui admin.</p>
+        <div class="admin-card"><h2>Daftar event</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>EVENT</th><th>TANGGAL</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody id="eventsTable"></tbody></table></div><p class="form-message" id="eventExportMessage" role="status"></p><small class="password-hint">Unduh daftar nama pemain untuk disalin ke DSP Futsal. Setiap file berisi satu event, dengan sheet per kategori dan nama dikelompokkan per tim.</small></div>
+        <div class="admin-card">
+          <h2>Persetujuan pendaftaran tim <span id="teamEventRegistrationQueueCount" class="password-hint"></span></h2>
+          <p class="password-hint">Pendaftaran dari akun tim belum masuk ke daftar peserta sampai admin menyetujuinya. Periksa kategori dan roster sebelum menyetujui.</p>
+          <div id="teamEventRegistrationCards" class="team-registration-card-grid"></div>
+          <p class="form-message" id="teamEventRegistrationReviewMessage" role="status"></p>
+        </div>
+      </section>
+      <section id="sponsorsPanel" class="admin-panel">
+        <div class="admin-card">
+          <h2>Tambah sponsor</h2>
+          <form id="sponsorForm">
             <div class="admin-form-grid">
-              <div class="form-field full"><label for="registrationEvent">EVENT</label><select id="registrationEvent"><option value="">Pilih event</option></select></div>
-              <div class="form-field full"><label for="registrationLink">LINK PENDAFTARAN</label><input id="registrationLink" type="url" readonly placeholder="Buat link untuk event yang dipilih"></div>
+              <div class="form-field"><label for="sponsorName">NAMA SPONSOR *</label><input id="sponsorName" required maxlength="100"></div>
+              <div class="form-field"><label for="sponsorRole">PERAN / KETERANGAN SPONSOR</label><input id="sponsorRole" maxlength="120" placeholder="Contoh: Main Sponsor of Campus League"></div>
+              <div class="form-field"><label for="sponsorLink">LINK TUJUAN *</label><input id="sponsorLink" type="url" required maxlength="500" placeholder="https://instagram.com/... atau https://situs.com"></div>
+              <div class="form-field full"><label for="sponsorLogo">LOGO SPONSOR (PNG, JPG, WEBP) *</label><input id="sponsorLogo" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" required><small class="password-hint">Ukuran maksimal 1 MB. Background warna polos di tepi logo akan otomatis dihapus; PNG transparan tetap dipertahankan. Saat logo diklik, pengunjung diarahkan ke link tujuan.</small></div>
             </div>
-            <button class="admin-btn" id="createRegistrationLink" type="button">BUAT / GANTI LINK ↗</button>
-            <button class="admin-btn secondary" id="copyRegistrationLink" type="button" disabled>SALIN LINK</button>
-            <button class="admin-btn danger" id="revokeRegistrationLink" type="button" disabled>NONAKTIFKAN LINK</button>
-            <a class="admin-btn secondary" id="exportRegistrations" href="#" hidden>UNDUH DAFTAR EXCEL ↧</a>
-            <p class="form-message" id="registrationLinkMessage" role="status"></p>
-            <h3>Pendaftar tim</h3>
-            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>TIM / LOGO</th><th>TANGGAL</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody id="registrationsTable"></tbody></table></div>
-            <p class="password-hint">File Excel memuat daftar pendaftar, status persetujuan, dan logo tim.</p>
-          </div>
+            <button class="admin-btn" type="submit">TAMBAH SPONSOR ↗</button>
+            <p class="form-message" id="sponsorMessage" role="status"></p>
+          </form>
+        </div>
+        <div class="admin-card">
+          <h2>Daftar sponsor</h2>
+          <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>LOGO</th><th>SPONSOR / KETERANGAN</th><th>LINK TUJUAN</th><th>AKSI</th></tr></thead><tbody id="sponsorsTable"></tbody></table></div>
+        </div>
       </section>
       <section id="matchesPanel" class="admin-panel">
         <div class="admin-card"><h2 id="matchFormTitle">Tambah pertandingan</h2><form id="matchForm"><input type="hidden" id="matchId">
@@ -108,6 +197,59 @@
           <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>TANGGAL</th><th>PERTANDINGAN</th><th>SKOR</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody id="matchesTable"></tbody></table></div>
         </div>
       </section>
+      <section id="votingPanel" class="admin-panel">
+        <div class="voting-admin-stats" id="votingStats"></div>
+        <div class="admin-card">
+          <h2>Pengaturan QRIS &amp; voucher</h2>
+          <p class="password-hint" id="votingPaymentMode">Memuat mode pembayaran...</p>
+          <form id="votingConfigForm">
+            <div class="admin-form-grid">
+              <div class="form-field full"><label for="votingQrisInstructions">PETUNJUK PEMBAYARAN</label><textarea id="votingQrisInstructions" maxlength="1000" placeholder="Bayar sesuai nominal voucher, lalu unggah bukti pembayaran."></textarea></div>
+              <div class="form-field full"><label for="votingQrisFile">GAMBAR QRIS (PNG, JPG, WEBP · MAKS. 2 MB)</label><input id="votingQrisFile" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"><div id="votingQrisPreview" class="voting-qris-preview"></div></div>
+            </div>
+            <button class="admin-btn" type="submit">SIMPAN PENGATURAN ↗</button>
+            <button class="admin-btn secondary" id="removeVotingQris" type="button">HAPUS QRIS</button>
+            <p class="form-message" id="votingConfigMessage" role="status"></p>
+          </form>
+        </div>
+        <div class="admin-card">
+          <h2>Tambah poin voting manual</h2>
+          <form id="votingManualPointsForm">
+            <div class="admin-form-grid">
+              <div class="form-field"><label for="votingManualVoter">PEMILIH</label><select id="votingManualVoter"></select></div>
+              <div class="form-field"><label for="votingManualPoints">JUMLAH POIN</label><input id="votingManualPoints" type="number" min="1" max="10000" step="1" placeholder="10"></div>
+              <div class="form-field full"><label for="votingManualNote">CATATAN</label><input id="votingManualNote" maxlength="200" placeholder="Bonus, koreksi saldo, atau penambahan manual"></div>
+            </div>
+            <button class="admin-btn" type="submit">TAMBAH POIN ↗</button>
+            <p class="form-message" id="votingManualPointsMessage" role="status"></p>
+          </form>
+        </div>
+        <div class="admin-card">
+          <h2>Status voting event &amp; kategori</h2>
+          <p class="password-hint">Voting selalu tertutup secara default. Buka hanya untuk kategori dengan roster resmi yang sudah disetujui.</p>
+          <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>EVENT</th><th>KATEGORI</th><th>JUMLAH VOTE</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody id="votingCategoriesTable"></tbody></table></div>
+          <p class="form-message" id="votingCategoryMessage" role="status"></p>
+        </div>
+        <div class="admin-card">
+          <h2>Verifikasi transaksi voucher</h2>
+          <p class="password-hint">Pilih akun pemilih untuk melihat dan memeriksa transaksi vouchernya.</p>
+          <div id="votingPaymentAccounts" class="voting-payment-accounts"></div>
+          <section id="votingPaymentDetail" class="voting-payment-detail" hidden>
+            <button id="backToVotingPaymentAccounts" class="mini-btn" type="button">← SEMUA AKUN</button>
+            <div id="votingPaymentAccountHeading" class="voting-payment-account-heading"></div>
+            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>TRANSAKSI</th><th>PAKET</th><th>BUKTI BAYAR</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody id="votingPaymentsTable"></tbody></table></div>
+          </section>
+          <p class="form-message" id="votingPaymentMessage" role="status"></p>
+        </div>
+        <div class="admin-card">
+          <h2>Leaderboard voting</h2>
+          <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>EVENT / KATEGORI</th><th>PEMAIN</th><th>TIM</th><th>POIN VOTING</th></tr></thead><tbody id="votingLeaderboardTable"></tbody></table></div>
+        </div>
+        <div class="admin-card">
+          <h2>Aktivitas voting terbaru</h2>
+          <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>WAKTU</th><th>PEMILIH</th><th>EVENT / KATEGORI</th><th>PEMAIN</th></tr></thead><tbody id="votingActivityTable"></tbody></table></div>
+        </div>
+      </section>
       <section id="settingsPanel" class="admin-panel"><div class="admin-card"><h2>Kontak panitia & profil</h2><form id="settingsForm">
         <div class="admin-form-grid">
           <div class="form-field"><label for="settingName">NAMA KONTAK</label><input id="settingName" maxlength="250"></div>
@@ -117,29 +259,92 @@
           <div class="form-field"><label for="settingVenue">LOKASI UMUM</label><input id="settingVenue" maxlength="250"></div>
           <div class="form-field full"><label for="settingAbout">DESKRIPSI IFL EVENT</label><textarea id="settingAbout" maxlength="2000"></textarea></div>
         </div><button class="admin-btn" type="submit">SIMPAN PROFIL ↗</button><p class="form-message" id="settingsMessage" role="status"></p>
-      </form><p class="password-hint">Masukkan nomor dengan kode negara tanpa tanda + atau spasi, misalnya 6281234567890. Kedua tombol WhatsApp ditampilkan di halaman publik jika nomornya diisi.</p><p class="password-hint">Instagram resmi telah dipasang: @ifl.event dan @fafageacademy.pontianak.</p></div></section>
-      <section id="passwordPanel" class="admin-panel"><div class="admin-card"><h2>Ganti password admin</h2><form id="passwordForm" class="admin-form-grid">
+      </form><p class="password-hint">Masukkan nomor dengan kode negara tanpa tanda + atau spasi, misalnya 6281234567890. Kedua tombol WhatsApp ditampilkan di halaman publik jika nomornya diisi.</p><p class="password-hint">Instagram resmi: IFL Event @ifl.event dan Proton Academy @protonfutsalacademy_pontianak.</p></div></section>
+      <section id="passwordPanel" class="admin-panel">
+        <div class="admin-card">
+          <h2>Ganti username admin</h2>
+          <p class="password-hint">Username saat ini: <b id="currentAdminUsername">admin</b></p>
+          <form id="adminUsernameForm" class="admin-form-grid">
+            <div class="form-field full"><label for="adminUsernameCurrentPassword">PASSWORD SAAT INI</label><input id="adminUsernameCurrentPassword" type="password" autocomplete="current-password" required></div>
+            <div class="form-field full"><label for="newAdminUsername">USERNAME BARU</label><input id="newAdminUsername" autocomplete="off" minlength="3" maxlength="80" required><small class="password-hint">3–80 karakter; gunakan huruf, angka, titik, garis bawah, @, +, atau -.</small></div>
+            <div class="form-field full"><button class="admin-btn" type="submit">PERBARUI USERNAME ↗</button><p class="form-message" id="adminUsernameMessage" role="status"></p></div>
+          </form>
+        </div>
+        <div class="admin-card"><h2>Ganti password admin</h2><form id="passwordForm" class="admin-form-grid">
         <div class="form-field full"><label for="currentPassword">PASSWORD SAAT INI</label><input id="currentPassword" type="password" autocomplete="current-password" required></div>
         <div class="form-field full"><label for="newPassword">PASSWORD BARU (MINIMAL 12 KARAKTER)</label><input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="200" required></div>
         <div class="form-field full"><label for="confirmPassword">ULANGI PASSWORD BARU</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="200" required></div>
         <div class="form-field full"><button class="admin-btn" type="submit">PERBARUI PASSWORD ↗</button><p class="form-message" id="passwordMessage" role="status"></p></div>
       </form><p class="password-hint">Gunakan password unik yang panjang. Jangan masukkan password admin ke dalam kode HTML atau membagikannya ke publik.</p></div></section>
     </section>
+    <dialog class="admin-member-dialog" id="adminPlayerEditDialog" aria-labelledby="adminPlayerEditTitle">
+      <button class="dialog-close" id="closeAdminPlayerEdit" type="button" aria-label="Tutup">×</button>
+      <p class="eyebrow">EDIT DATA PEMAIN</p><h2 id="adminPlayerEditTitle">Pemain</h2>
+      <form id="adminPlayerEditForm">
+        <input id="adminPlayerEditId" type="hidden">
+        <div class="admin-form-grid">
+          <div class="form-field"><label for="adminPlayerEditName">NAMA PEMAIN</label><input id="adminPlayerEditName" maxlength="100" required></div>
+          <div class="form-field"><label for="adminPlayerEditNumber">NO. PUNGGUNG</label><input id="adminPlayerEditNumber" type="number" min="0" max="9999" required></div>
+          <div class="form-field"><label for="adminPlayerEditPosition">POSISI</label><input id="adminPlayerEditPosition" maxlength="60" required></div>
+          <div class="form-field"><label for="adminPlayerEditBirthPlace">TEMPAT LAHIR</label><input id="adminPlayerEditBirthPlace" maxlength="100" required></div>
+          <div class="form-field"><label for="adminPlayerEditBirthDate">TANGGAL LAHIR</label><input id="adminPlayerEditBirthDate" type="date" required></div>
+          <div class="form-field"><label for="adminPlayerEditNik">NIK</label><input id="adminPlayerEditNik" maxlength="16" minlength="16" pattern="[0-9]{16}" required></div>
+          <div class="form-field full"><label for="adminPlayerEditPhoto">FOTO BARU (OPSIONAL)</label><input id="adminPlayerEditPhoto" type="file" accept="image/png,image/jpeg,image/webp"></div>
+        </div>
+        <button class="admin-btn" type="submit">SIMPAN PEMAIN ↗</button>
+        <p class="form-message" id="adminPlayerEditMessage" role="status"></p>
+      </form>
+    </dialog>
+    <dialog class="admin-member-dialog" id="passMemberEditDialog" aria-labelledby="passMemberEditTitle">
+      <button class="dialog-close" id="closePassMemberEdit" type="button" aria-label="Tutup">×</button>
+      <p class="eyebrow">EDIT ANGGOTA MANUAL</p><h2 id="passMemberEditTitle">Anggota</h2>
+      <form id="passMemberEditForm">
+        <input id="passMemberEditId" type="hidden">
+        <div class="admin-form-grid">
+          <div class="form-field"><label for="passMemberEditName">NAMA LENGKAP</label><input id="passMemberEditName" maxlength="100" required></div>
+          <div class="form-field"><label for="passMemberEditRole">ROLE</label><select id="passMemberEditRole"><option value="player">Pemain</option><option value="coach">Pelatih</option><option value="official">Official</option></select></div>
+          <div class="form-field"><label for="passMemberEditTeam">NAMA TIM</label><input id="passMemberEditTeam" maxlength="100" required></div>
+          <div class="form-field"><label for="passMemberEditNumber">NOMOR PUNGGUNG</label><input id="passMemberEditNumber" type="number" min="0" max="9999"></div>
+          <div class="form-field full"><label for="passMemberEditPosition">POSISI / JABATAN</label><input id="passMemberEditPosition" maxlength="60"></div>
+          <div class="form-field full"><label for="passMemberEditPhoto">GANTI FOTO (OPSIONAL)</label><input id="passMemberEditPhoto" type="file" accept="image/png,image/jpeg,image/webp"></div>
+        </div>
+        <button class="admin-btn" type="submit">SIMPAN PERUBAHAN ↗</button><p class="form-message" id="passMemberEditMessage" role="status"></p>
+      </form>
+    </dialog>
+    <dialog class="admin-member-dialog pass-detail-dialog" id="passMemberDetailDialog" aria-labelledby="passMemberDetailTitle">
+      <button class="dialog-close" id="closePassMemberDetail" type="button" aria-label="Tutup">×</button>
+      <p class="eyebrow">STATUS ANGGOTA</p><h2 id="passMemberDetailTitle">Detail anggota</h2>
+      <div id="passMemberDetailContent"></div>
+    </dialog>
+    <dialog class="admin-member-dialog" id="passAccountEditDialog" aria-labelledby="passAccountEditTitle">
+      <button class="dialog-close" id="closePassAccountEdit" type="button" aria-label="Tutup">×</button>
+      <p class="eyebrow">KELOLA AKUN PESERTA</p><h2 id="passAccountEditTitle">Kredensial peserta</h2>
+      <p class="password-hint">Password saat ini tidak dapat ditampilkan. Isi password baru jika ingin menggantinya; password kosong berarti tetap memakai password saat ini.</p>
+      <form id="passAccountEditForm">
+        <input id="passAccountEditId" type="hidden">
+        <div class="admin-form-grid">
+          <div class="form-field full"><label for="passAccountEditUsername">USERNAME</label><input id="passAccountEditUsername" name="username" maxlength="80" pattern="[A-Za-z0-9._-]{3,80}" autocomplete="off" required></div>
+          <div class="form-field full"><label for="passAccountEditPassword">PASSWORD BARU (OPSIONAL)</label><input id="passAccountEditPassword" name="password" type="password" minlength="8" maxlength="200" autocomplete="new-password" placeholder="Minimal 8 karakter"></div>
+        </div>
+        <button class="admin-btn" type="submit">SIMPAN KREDENSIAL ↗</button>
+        <p class="form-message" id="passAccountEditMessage" role="status"></p>
+      </form>
+    </dialog>
+    <dialog class="admin-member-dialog" id="adminStaffEditDialog" aria-labelledby="adminStaffEditTitle">
+      <button class="dialog-close" id="closeAdminStaffEdit" type="button" aria-label="Tutup">×</button>
+      <p class="eyebrow">EDIT DATA STAF</p><h2 id="adminStaffEditTitle">Staf</h2>
+      <form id="adminStaffEditForm">
+        <input id="adminStaffEditId" type="hidden">
+        <div class="admin-form-grid">
+          <div class="form-field"><label for="adminStaffEditName">NAMA STAF</label><input id="adminStaffEditName" maxlength="100" required></div>
+          <div class="form-field"><label for="adminStaffEditRole">PERAN</label><select id="adminStaffEditRole"><option>Pelatih</option><option>Ofisial</option></select></div>
+          <div class="form-field full"><label for="adminStaffEditPosition">JABATAN</label><input id="adminStaffEditPosition" maxlength="60" required></div>
+          <div class="form-field full"><label for="adminStaffEditPhoto">FOTO BARU (OPSIONAL)</label><input id="adminStaffEditPhoto" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"></div>
+        </div>
+        <button class="admin-btn" type="submit">SIMPAN STAF ↗</button>
+        <p class="form-message" id="adminStaffEditMessage" role="status"></p>
+      </form>
+    </dialog>
   </main>
-  <dialog class="registration-editor-dialog" id="registrationEditor" aria-labelledby="registrationEditorTitle">
-    <button class="dialog-close" id="closeRegistrationEditor" type="button" aria-label="Tutup">×</button>
-    <h2 id="registrationEditorTitle">EDIT PENDAFTARAN</h2>
-    <form id="editRegistrationForm">
-      <input id="editRegistrationId" type="hidden">
-      <div class="form-field"><label for="editRegistrationTeam">NAMA TIM</label><input id="editRegistrationTeam" required maxlength="100"></div>
-      <div class="form-field"><label for="editRegistrationCategory">KATEGORI</label><select id="editRegistrationCategory" required></select></div>
-      <p class="password-hint" id="editRegistrationCategoryNote" hidden>Kategori dikunci karena tim ini sudah memiliki jadwal pertandingan.</p>
-      <p class="password-hint" id="editRegistrationNoRoster" hidden>Pendaftar ini belum mengirim data roster lengkap. Simpan perubahan identitas tim saja.</p>
-      <h3>PEMAIN</h3><div id="editRegistrationPlayers"></div>
-      <h3>PELATIH & OFISIAL</h3><div id="editRegistrationStaff"></div>
-      <button class="admin-btn" id="saveRegistrationEdit" type="submit">SIMPAN PERUBAHAN ↗</button>
-      <p class="form-message" id="editRegistrationMessage" role="status"></p>
-    </form>
-  </dialog>
 </body>
 </html>

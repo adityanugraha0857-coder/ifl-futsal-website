@@ -1,4 +1,4 @@
-# IFL Event × Fafage Academy Pontianak
+# IFL Event × Proton Academy Pontianak
 
 Website event futsal dengan tampilan hitam-emas mengikuti logo yang diberikan. Termasuk halaman publik, jadwal dan hasil pertandingan, kalender event, profil academy, tautan Instagram, kontak panitia yang dapat diubah, dan panel admin dengan autentikasi server.
 
@@ -50,7 +50,10 @@ Database SQLite dibuat otomatis pada folder `data/` saat server dijalankan. Data
 - Menyimpan otomasi klasemen, kelolosan, dan bagan gugur untuk konfigurasi kompetisi yang sudah tersimpan; pengaturan klasemen sementara disembunyikan dari panel admin.
 - Mengatur status pertandingan, babak, lapangan, dan event terkait. Nama grup tidak lagi wajib; pertandingan fase grup tanpa nama grup dihitung bersama dalam satu klasemen "Liga".
 - Mengatur dua nomor WhatsApp admin, email, lokasi, dan deskripsi; tombol kontak Admin 1 dan Admin 2 ditampilkan pada halaman publik.
-- Mengganti password admin.
+- Mengelola sponsor melalui panel admin dengan nama, peran/keterangan, logo, dan link tujuan; logo sponsor pada halaman publik dapat membuka Instagram atau situs web.
+- Membuat akun peserta dari tab **Akun Peserta** di panel admin, mengubah username, dan mereset password.
+- Mengelola voting pemain per event/kategori: QRIS, buka/tutup voting, verifikasi voucher, leaderboard, dan riwayat aktivitas.
+- Mengganti username dan password admin melalui panel, dengan verifikasi password saat ini.
 - Batas percobaan login, hash password bcrypt, cookie sesi HttpOnly/SameSite, validasi Origin pada permintaan perubahan data, dan sesi tersimpan di SQLite.
 - Database disimpan di server; API penambahan, perubahan, dan penghapusan memerlukan sesi admin yang valid.
 
@@ -62,21 +65,47 @@ Logo tim dapat ditambahkan atau diganti melalui form tambah/edit pertandingan. S
 3. Tampilan publik klasemen/bagan dan pengaturan klasemen di admin untuk sementara disembunyikan. Otomasi serta konfigurasi kompetisi yang sudah tersimpan tidak dihapus.
 
 ### Peserta, roster, dan leaderboard
-1. Tambahkan kategori/divisi pada event. Pendaftaran hanya bisa memilih kategori yang tersedia.
-2. Buat link pendaftaran event dari panel admin dan bagikan kepada calon peserta. Form meminta nama/logo tim, data dan foto pemain (nomor punggung serta posisi), serta data dan foto pelatih/ofisial beserta jabatannya.
-3. Setujui pendaftaran untuk menampilkan tim dan roster pada halaman event. Setiap kategori memiliki daftar tim tersendiri; klik tim untuk membuka profilnya.
-4. Saat membuat pertandingan, pilih tim terdaftar untuk memasang logonya. Setelah mengisi skor akhir, catat pencetak gol, jumlah gol, babak dan menit setiap kejadian, kartu, serta Man of the Match. Pemain yang sama dapat dicatat beberapa kali untuk gol yang berbeda. Total gol yang dicatat harus sama dengan skor akhir.
-5. Halaman event menampilkan pencetak gol terbanyak berdasarkan hasil pertandingan selesai, dengan filter kategori.
+1. Tambahkan kategori/divisi pada event.
+2. Saat membuat pertandingan, pilih tim untuk memasang logonya. Setelah mengisi skor akhir, catat pencetak gol, jumlah gol, babak dan menit setiap kejadian, kartu, serta Man of the Match. Pemain yang sama dapat dicatat beberapa kali untuk gol yang berbeda. Total gol yang dicatat harus sama dengan skor akhir.
+3. Halaman event menampilkan pencetak gol terbanyak berdasarkan hasil pertandingan selesai, dengan filter kategori.
 
 Foto tim, pemain, dan ofisial menerima PNG, JPG, atau WEBP maksimal 1 MB per file dan disimpan pada folder `team-logos/` dalam `DATA_DIR`. Pastikan hosting memakai penyimpanan persisten.
 
-### Pendaftaran tim lewat link event
-1. Di `/admin`, buka pengaturan pendaftaran pada event dan buat link khusus. Salin link untuk dibagikan kepada calon peserta.
-2. Peserta membuka link, memilih kategori, mengisi nama tim, mengunggah logo, lalu melengkapi roster pemain dan pelatih/ofisial beserta foto masing-masing. Setiap foto maksimal 1 MB. Pendaftaran menunggu persetujuan admin.
-3. Admin dapat menyetujui pendaftaran untuk menambahkan tim ke daftar peserta, atau menolaknya. Pendaftaran yang ditolak langsung dihapus dan tidak ditampilkan lagi di panel.
-4. Pendaftaran tim yang sudah disetujui dapat dihapus dari daftar peserta event melalui tombol **Hapus tim**. Jadwal pertandingan tetap tersimpan.
-5. Gunakan tombol ekspor Excel untuk mengunduh daftar pendaftar yang masih menunggu, peserta yang disetujui, dan logo.
-6. Link pendaftaran dapat dinonaktifkan atau diganti kapan saja; link lama langsung tidak berlaku.
+### Pendaftaran tim
+Pendaftaran tim event melalui link sudah dinonaktifkan. Data pendaftaran dan tim event yang berasal dari fitur tersebut dibersihkan saat server dimulai; jadwal dan hasil pertandingan tetap dipertahankan.
+
+Tim yang sudah login dapat mengirim pendaftaran untuk event berstatus **Pendaftaran Dibuka** dari halaman profil tim. Pendaftaran dan roster berstatus menunggu hingga admin menyetujuinya; hanya setelah disetujui tim muncul di daftar peserta event. Admin dapat menetapkan tahun lahir minimal untuk setiap kategori dan batas maksimal 1–30 pemain per tim untuk tiap event. Pemain yang lahir sebelum batas kategori tidak dapat dipilih, dan roster yang melebihi batas event ditolak server. Pendaftaran memerlukan logo tim, minimal satu pemain, satu pelatih, dan satu ofisial. Dari daftar event di panel admin, unduh **Nama pemain Excel** untuk mendapatkan satu file per event, sheet per kategori, dan daftar nama yang dikelompokkan per tim.
+
+### Akun dan direktori tim
+1. Akun tim hanya dapat dibuat admin melalui tab **Akun Peserta** di `/admin`. Halaman `/login-tim` tidak menyediakan pendaftaran akun. Admin menetapkan nama tim, username, dan password awal; akun tim tidak memakai email.
+2. Peserta login menggunakan username. Setelah login, peserta dapat mengubah username dengan konfirmasi password saat ini dan mengganti password sendiri. Jika peserta lupa password, admin dapat meresetnya langsung dari panel akun tanpa email atau password lama.
+3. Password selalu disimpan sebagai hash dan tidak bisa dibaca oleh admin maupun peserta setelah disimpan. Saat reset, admin membuat password baru dan menyampaikannya secara aman kepada peserta; peserta sebaiknya langsung menggantinya.
+4. Tim dapat menambah atau menghapus hingga 300 pemain dan 10 pelatih/ofisial. Data pemain mencakup foto, nomor, posisi, tempat/tanggal lahir, dan NIK. Pemain baru menunggu verifikasi admin; NIK hanya terlihat bagi tim pemilik dan admin.
+5. Admin memverifikasi pemain melalui tab **Tim & Pemain**. Semua pemain tampil di direktori publik `/tim` dengan statusnya; kartu menampilkan tempat/tanggal lahir dan usia normal yang diperbarui saat ulang tahun, sementara NIK tetap privat.
+6. Akun lama tetap menggunakan nilai username yang sudah tersimpan. Email lama, jika ada, tidak dipakai untuk login atau pemulihan akun tim.
+
+### IFL Player Pass — Digital Membership
+1. Login ke `/admin`, buka tab **ANGGOTA & DIGITAL**. Anggota dan kartu ditampilkan dalam kartu terpisah per tim. Pemain mendapat akun setelah roster disetujui admin; pelatih/ofisial mendapat akun saat ditambahkan ke roster tim. Anggota manual yang dibuat admin juga langsung mendapat akun.
+2. Username akun baru dibuat dari nama anggota (huruf kecil, spasi menjadi titik; nama yang sama mendapat akhiran angka). Password awal pemain memakai tanggal lahir format `YYYY-MM-DD`; pelatih, ofisial, dan anggota manual memakai `12345678`. Kredensial awal ditampilkan saat akun dibuat, dan admin dapat mengatur ulangnya dari daftar anggota. Peserta bisa mengganti username/password sendiri di `/akun-peserta`.
+3. Peserta membuka tautan **ID CARD** di navbar, lalu login di `/akun-peserta` untuk melihat kartu digitalnya dan mengubah akun. Tautan kartu privat dapat dibagikan juga, tetapi jangan dipublikasikan. QR tetap sama antar-login; penerbitan ulang admin mencabut tautan lama.
+4. Status anggota ditampilkan sebagai **AKTIF** atau **NONAKTIF** di panel admin. Admin dapat mengaktifkan atau menonaktifkan anggota; tautan kartu tetap dapat dibuka saat anggota nonaktif, dengan status **INACTIVE** ditampilkan pada kartu.
+5. Peserta membuka kartu dari `/akun-peserta` atau tautan privat `/player-pass?token=...`, memperbesar QR, dan mengunduh kartu sebagai PNG. Fitur scan petugas dan riwayat masuk tidak digunakan; server tidak mencatat aktivitas scan. Database menyimpan hash token untuk validasi dan salinan terenkripsi untuk tampilan akun peserta; gunakan `SESSION_SECRET` yang stabil antar-deploy. Admin dapat mencabut kartu dan mencari/filter anggota.
+
+Data identitas pass dan kartu disimpan di tabel `ifl_*` terpisah. Saat server dijalankan, tabel lama untuk log scan, hak akses event, dan akun petugas gate dihapus. Foto manual disimpan di `DATA_DIR/team-logos/`, sehingga direktori tersebut harus persisten pada hosting.
+
+### Voting pemain
+1. Pengunjung membuka `/voting`, lalu membuat akun dengan nama, email, WhatsApp, dan password minimal 12 karakter.
+2. Dengan Midtrans aktif, pemilih memilih voucher Rp10.000/10 poin, Rp15.000/15 poin, atau Rp20.000/20 poin untuk membuat QRIS dinamis. Pembayaran diverifikasi melalui notifikasi server Midtrans dan poin ditambahkan otomatis. Tanpa kredensial Midtrans, sistem tetap memakai QRIS manual yang diunggah admin dan bukti yang disetujui admin.
+3. Admin membuka voting pada event dan kategori yang sudah memiliki roster pemain disetujui. Setiap vote memakai 1 poin.
+4. Pemilih memilih event/kategori, memberi vote kepada pemain, lalu melihat saldo, leaderboard, dan riwayat transaksinya. Leaderboard dipisahkan per event/kategori; admin dapat melihat transaksi dan aktivitas voting terbaru.
+
+#### Mengaktifkan pembayaran QRIS otomatis
+1. Buat dan verifikasi akun merchant Midtrans, lalu aktifkan QRIS di dashboard Midtrans.
+2. Atur `MIDTRANS_SERVER_KEY` sebagai environment variable rahasia, `MIDTRANS_ENV=sandbox` untuk pengujian, dan `MIDTRANS_API_BASE_URL=https://api.sandbox.midtrans.com` (atau `https://api.midtrans.com` untuk produksi). Server key hanya digunakan di backend; jangan kirim ke browser atau commit ke Git.
+3. Di pengaturan notifikasi Midtrans, set **Payment Notification URL** ke `https://<domain-website>/midtrans/notification`. Endpoint memvalidasi signature Midtrans sebelum mengubah status transaksi atau menambahkan poin.
+4. Uji transaksi sandbox sampai notifikasi settlement masuk dan poin bertambah otomatis. Setelah akun dan QRIS produksi disetujui, ganti `MIDTRANS_ENV=production`, `MIDTRANS_API_BASE_URL=https://api.midtrans.com`, dan gunakan server key produksi.
+
+Jika `MIDTRANS_SERVER_KEY` kosong, sistem menggunakan mode manual. QRIS manual dan bukti pembayaran disimpan pada `data/voting-assets/` dan `data/voting-payment-proofs/`; hosting harus menyediakan penyimpanan persisten.
 
 ## Sebelum dipublikasikan ke internet
 - Wajib gunakan HTTPS dan set `NODE_ENV=production`.
@@ -88,7 +117,7 @@ Foto tim, pemain, dan ofisial menerima PNG, JPG, atau WEBP maksimal 1 MB per fil
 - Untuk deployment multi-instance, gunakan session store/database terkelola yang sesuai.
 
 ## Catatan kontak
-Nomor WhatsApp admin dapat diatur terpisah. Login ke `/admin`, pilih **Kontak & Profil**, isi nomor Admin 1 dan/atau Admin 2 dengan kode negara, misalnya `62812...` (tanpa tanda + atau spasi). Tombol untuk nomor yang kosong tidak ditampilkan. Tautan Instagram IFL Event dan Fafage Academy sudah terpasang.
+Nomor WhatsApp admin dapat diatur terpisah. Login ke `/admin`, pilih **Kontak & Profil**, isi nomor Admin 1 dan/atau Admin 2 dengan kode negara, misalnya `62812...` (tanpa tanda + atau spasi). Tombol untuk nomor yang kosong tidak ditampilkan. Tautan Instagram IFL Event dan Proton Academy (@protonfutsalacademy_pontianak) sudah terpasang.
 
 ## Struktur
 ```text
@@ -102,12 +131,19 @@ ifl-futsal-website/
 ├── public/
 │   ├── index.html
 │   ├── admin.html
+│   ├── voting.html
+│   ├── team.html
+│   ├── team-directory.html
 │   ├── styles.css
 │   ├── app.js
 │   ├── admin.js
+│   ├── voting.js
+│   ├── voting.css
+│   ├── team.js
+│   ├── team-directory.js
 │   └── assets/
 │       ├── ifl-event-logo.jpeg
-│       └── fafage-academy-logo.jpeg
+│       └── proton-academy-logo.jpg
 └── data/                 # dibuat otomatis, jangan commit
 ```
 
@@ -129,7 +165,7 @@ ifl-futsal-website/
 1. Unggah isi folder proyek ini ke root repositori GitHub (jangan unggah `.env`, `data/`, atau `node_modules/`).
 2. Buat **Web Service** dari repositori tersebut di Render. Build command: `npm install`; Start command: `npm start`.
 3. Tambahkan persistent disk dengan mount path `/var/data` (layanan web dan disk persisten Render berbayar).
-4. Atur environment variables: `NODE_ENV=production`, `DATA_DIR=/var/data`, `SESSION_SECRET` (acak minimal 32 karakter), `ADMIN_USERNAME`, dan `ADMIN_PASSWORD` (unik, minimal 12 karakter).
+4. Atur environment variables: `NODE_ENV=production`, `DATA_DIR=/var/data`, `SESSION_SECRET` (acak minimal 32 karakter), `ADMIN_USERNAME`, dan `ADMIN_PASSWORD` (unik, minimal 12 karakter). Untuk QRIS otomatis, atur `MIDTRANS_SERVER_KEY`, `MIDTRANS_ENV=production`, dan `MIDTRANS_API_BASE_URL=https://api.midtrans.com` setelah pengujian sandbox berhasil.
 5. Deploy, lalu buka URL publik yang disediakan Render. Website utama ada di `/` dan panel admin di `/admin`.
 
 Aplikasi sudah mendukung `DATA_DIR` agar file SQLite dan sesi dapat disimpan di persistent disk. Jangan gunakan hosting statis saja karena aplikasi memerlukan server Node.js.
