@@ -27,6 +27,55 @@
   let selectedCategory = '';
   let selectedDate = 'all';
 
+  function setEventSeo(event) {
+    const title = `${event.title} — Jadwal & Hasil | IFL Event`;
+    const description = event.description
+      ? `${event.description} Jadwal, hasil, dan peserta ${event.title}.`
+      : `Jadwal, hasil, dan peserta ${event.title} IFL Event Pontianak.`;
+    document.title = title;
+    const setMeta = (selector, attribute, value) => {
+      let element = document.querySelector(selector);
+      if (!element) {
+        element = document.createElement('meta');
+        document.head.appendChild(element);
+      }
+      element.setAttribute(attribute, value);
+    };
+    setMeta('meta[name="description"]', 'content', description.slice(0, 160));
+    setMeta('meta[property="og:title"]', 'content', title);
+    setMeta('meta[property="og:description"]', 'content', description.slice(0, 200));
+    const canonicalUrl = `${location.origin}/event/${encodeURIComponent(eventId)}`;
+    let canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) canonical.setAttribute('href', canonicalUrl);
+    setMeta('meta[property="og:url"]', 'content', canonicalUrl);
+
+    let jsonLd = document.querySelector('script[data-event-jsonld]');
+    if (!jsonLd) {
+      jsonLd = document.createElement('script');
+      jsonLd.type = 'application/ld+json';
+      jsonLd.dataset.eventJsonld = 'true';
+      document.head.appendChild(jsonLd);
+    }
+    jsonLd.textContent = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'SportsEvent',
+      name: event.title,
+      description: description,
+      startDate: event.start_date,
+      endDate: event.end_date || event.start_date,
+      eventStatus: 'https://schema.org/EventScheduled',
+      location: {
+        '@type': 'Place',
+        name: event.location || 'Pontianak',
+        address: 'Pontianak, Kalimantan Barat, Indonesia'
+      },
+      organizer: {
+        '@type': 'Organization',
+        name: 'IFL Event'
+      }
+    });
+  }
+
   function teamIdentity(team, logo) {
     const initials = String(team || '?').trim().split(/\s+/).slice(0, 2).map(word => word[0] || '').join('').toLocaleUpperCase('id-ID');
     return `<span class="team-identity"><span class="team-mark">${escapeHtml(initials)}${logo ? `<img class="team-logo" src="/team-logos/${encodeURIComponent(logo)}" alt="" aria-hidden="true">` : ''}</span><span>${escapeHtml(team)}</span></span>`;
@@ -350,7 +399,7 @@
       $('#eventRegisterButton').href = registrationOpen ? '/login-tim' : '#';
       $('#eventRegisterButton').setAttribute('aria-label', registrationOpen ? 'Daftar event melalui akun tim' : 'Pendaftaran event belum dibuka');
       $('#eventRegisterButton').querySelector('span').textContent = registrationOpen ? 'DAFTAR EVENT' : 'PENDAFTARAN BELUM DIBUKA';
-      document.title = `${event.title} — Jadwal & Hasil | IFL Event`;
+      setEventSeo(event);
       renderCategories();
       render();
     } catch (error) {

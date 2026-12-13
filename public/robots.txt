@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /akun-peserta
+Disallow: /login-tim
+Disallow: /akun-tim
+Disallow: /register
+Disallow: /daftar/
+Disallow: /voting
+
+Sitemap: https://iflevent.id/sitemap.xml

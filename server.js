@@ -5203,10 +5203,80 @@ app.get('/api/pass/card/:token/photo', (req, res) => {
 });
 
 app.get(['/register', '/register.html'], requireLinkRegistration, (req, res, next) => next());
+function getSeoBaseUrl(req) {
+  const configured = String(process.env.APP_BASE_URL || '').trim();
+  if (configured) {
+    try {
+      const url = new URL(configured);
+      if (['http:', 'https:'].includes(url.protocol)) return url.origin;
+    } catch {}
+  }
+  return `${req.protocol}://${req.get('host') || 'localhost'}`;
+}
+function escapeXml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
+  })[char]);
+}
+function seoDocument(req, res, fileName) {
+  const filePath = path.join(__dirname, 'public', fileName);
+  fs.readFile(filePath, 'utf8', (error, html) => {
+    if (error) return res.status(404).send('Halaman tidak ditemukan.');
+    const baseUrl = getSeoBaseUrl(req);
+    const canonicalUrl = `${baseUrl}${req.originalUrl.split('?')[0]}`;
+    const seoTags = [
+      `<link rel="canonical" href="${escapeXml(canonicalUrl)}">`,
+      `<meta property="og:url" content="${escapeXml(canonicalUrl)}">`
+    ].join('');
+    res.type('html').send(html.replace('</head>', `${seoTags}</head>`));
+  });
+}
+app.get('/robots.txt', (req, res) => {
+  const baseUrl = getSeoBaseUrl(req);
+  res.type('text/plain').send([
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /admin',
+    'Disallow: /akun-peserta',
+    'Disallow: /login-tim',
+    'Disallow: /akun-tim',
+    'Disallow: /register',
+    'Disallow: /daftar/',
+    'Disallow: /voting',
+    '',
+    `Sitemap: ${baseUrl}/sitemap.xml`,
+    ''
+  ].join('\n'));
+});
+app.get('/sitemap.xml', (req, res) => {
+  const baseUrl = getSeoBaseUrl(req);
+  const urls = [
+    { loc: `${baseUrl}/`, changefreq: 'daily', priority: '1.0' },
+    { loc: `${baseUrl}/tim`, changefreq: 'daily', priority: '0.8' }
+  ];
+  const events = db.prepare('SELECT id,created_at,start_date FROM events ORDER BY id DESC').all();
+  events.forEach(event => urls.push({
+    loc: `${baseUrl}/event/${event.id}`,
+    lastmod: String(event.start_date || event.created_at || '').slice(0, 10),
+    changefreq: 'daily',
+    priority: '0.9'
+  }));
+  const body = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map(url => `  <url>
+    <loc>${escapeXml(url.loc)}</loc>${url.lastmod ? `\n    <lastmod>${escapeXml(url.lastmod)}</lastmod>` : ''}
+    <changefreq>${url.changefreq}</changefreq>
+    <priority>${url.priority}</priority>
+  </url>`).join('\n')}
+</urlset>`;
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.type('application/xml').send(body);
+});
+app.get('/', (req, res) => seoDocument(req, res, 'index.html'));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
-app.get('/event/:id', (req, res) => res.sendFile(path.join(__dirname, 'public', 'event.html')));
+app.get('/event/:id', (req, res) => seoDocument(req, res, 'event.html'));
 app.get(['/login-tim', '/akun-tim'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'team.html')));
-app.get('/tim', (req, res) => res.sendFile(path.join(__dirname, 'public', 'team-directory.html')));
+app.get('/tim', (req, res) => seoDocument(req, res, 'team-directory.html'));
 app.get('/daftar/:token', (req, res) => {
   if (!LINK_REGISTRATION_ENABLED) return res.status(404).send('Pendaftaran tim lewat link sudah dinonaktifkan.');
   if (!/^[a-f0-9]{48}$/.test(String(req.params.token || ''))) return res.status(404).send('Link pendaftaran tidak ditemukan.');
