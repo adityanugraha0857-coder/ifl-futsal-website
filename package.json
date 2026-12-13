@@ -26,5 +26,18 @@
     "helmet": "^8.0.0",
     "nodemailer": "^10.5.0",
     "qrcode": "^1.5.4"
+  },
+  "overrides": {
+    "connect-sqlite3": {
+      "sqlite3": "6.0.1"
+    },
+    "archiver-utils": {
+      "glob": "15.0.3"
+    },
+    "exceljs": {
+      "unzipper": "0.12.5",
+      "uuid": "11.1.1"
+    },
+    "tar": "8.1.8"
   }
 }
