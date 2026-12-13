@@ -15,6 +15,7 @@
   }
   function render(passData) {
     const member=passData.member;
+    window.__iflPassMember=member;
     $('#passRole').textContent=roleName(member.member_type);
     $('#passName').textContent=member.member_name;
     $('#passTeam').textContent=member.team_name;
@@ -51,8 +52,182 @@
     $('#passContent').hidden=false;
   }
   function showQr() { $('#qrDialog').showModal(); }
+  function loadImage(src) {
+    return new Promise((resolve,reject)=>{
+      if(!src) return resolve(null);
+      const image=new Image();
+      image.onload=()=>resolve(image);
+      image.onerror=()=>resolve(null);
+      image.src=src;
+    });
+  }
+  function roundRect(context,x,y,width,height,radius) {
+    context.beginPath();
+    context.roundRect ? context.roundRect(x,y,width,height,radius) : context.rect(x,y,width,height);
+  }
+  async function downloadCardPng() {
+    const button=$('#downloadCard');
+    if(button.disabled) return;
+    button.disabled=true;
+    button.textContent='MENYIAPKAN PNG...';
+    try {
+      const member=window.__iflPassMember;
+      if(!member) return;
+      const canvas=document.createElement('canvas');
+      canvas.width=1200;
+      canvas.height=760;
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='#090908';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      const gradient=ctx.createRadialGradient(170,560,20,170,560,620);
+      gradient.addColorStop(0,'rgba(190,139,39,.24)');
+      gradient.addColorStop(1,'rgba(9,9,8,0)');
+      ctx.fillStyle=gradient;
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.strokeStyle='#d4ae55';
+      ctx.lineWidth=2;
+      roundRect(ctx,18,18,1164,724,24);
+      ctx.stroke();
+      const [logo,photo,qr]=await Promise.all([
+        loadImage('/assets/ifl-event-logo.jpeg'),
+        loadImage(member.photo_url),
+        loadImage($('#passQr').src)
+      ]);
+      if(logo) {
+        ctx.drawImage(logo,55,52,92,92);
+      }
+      ctx.fillStyle='#f4d67e';
+      ctx.font='900 34px Saira Condensed, Arial';
+      ctx.fillText('IFL EVENT',170,78);
+      ctx.fillStyle='#c1b58f';
+      ctx.font='700 13px Arial';
+      ctx.fillText('OFFICIAL MEMBERSHIP',170,108);
+      ctx.textAlign='right';
+      ctx.fillStyle='#efc85f';
+      ctx.font='900 38px Saira Condensed, Arial';
+      ctx.fillText('PLAYER PASS',1145,78);
+      ctx.fillStyle='#ded0a5';
+      ctx.font='700 12px Arial';
+      ctx.fillText('PLAY · COMPETE · BE A CHAMPION',1145,108);
+      ctx.textAlign='left';
+      ctx.strokeStyle='rgba(232,195,107,.45)';
+      ctx.beginPath();
+      ctx.moveTo(55,160);
+      ctx.lineTo(1145,160);
+      ctx.stroke();
+
+      ctx.fillStyle='#17140d';
+      roundRect(ctx,55,190,430,450,16);
+      ctx.fill();
+      ctx.strokeStyle='#d6ad4d';
+      ctx.lineWidth=4;
+      ctx.stroke();
+      if(photo) {
+        ctx.save();
+        roundRect(ctx,65,200,410,430,10);
+        ctx.clip();
+        const scale=Math.max(410/photo.width,430/photo.height);
+        const width=photo.width*scale;
+        const height=photo.height*scale;
+        ctx.drawImage(photo,65+(410-width)/2,200+(430-height)/2,width,height);
+        ctx.restore();
+      } else {
+        ctx.fillStyle='#f2d578';
+        ctx.textAlign='center';
+        ctx.font='900 80px Saira Condensed, Arial';
+        ctx.fillText(member.member_name.split(/\s+/).slice(0,2).map(p=>p[0]||'').join('').toUpperCase(),275,430);
+        ctx.textAlign='left';
+      }
+
+      ctx.fillStyle=active?'#d6ad4d':'#ff8278';
+      ctx.font='900 13px Arial';
+      ctx.fillText('OFFICIAL MEMBER',530,205);
+      ctx.fillStyle='#e5d6a7';
+      ctx.font='800 14px Arial';
+      ctx.fillText(roleName(member.member_type),530,238);
+      ctx.fillStyle='#fff8e4';
+      ctx.font='900 58px Saira Condensed, Arial';
+      ctx.fillText(String(member.member_name).toUpperCase().slice(0,22),530,294);
+      ctx.fillStyle='rgba(232,195,107,.14)';
+      ctx.fillRect(530,320,615,72);
+      ctx.fillStyle='#c6b789';
+      ctx.font='900 12px Arial';
+      ctx.fillText('TEAM',548,342);
+      ctx.fillStyle='#f5e6b9';
+      ctx.font='800 24px Saira Condensed, Arial';
+      ctx.fillText(String(member.team_name||'—').toUpperCase().slice(0,38),548,375);
+
+      ctx.fillStyle='rgba(255,255,255,.025)';
+      ctx.strokeStyle='rgba(232,195,107,.25)';
+      ctx.lineWidth=2;
+      roundRect(ctx,530,414,300,74,8); ctx.fill(); ctx.stroke();
+      roundRect(ctx,845,414,300,74,8); ctx.fill(); ctx.stroke();
+      ctx.fillStyle='#c6b789';
+      ctx.font='900 12px Arial';
+      ctx.fillText('POSITION',548,438);
+      ctx.fillText('JERSEY NO.',863,438);
+      ctx.fillStyle='#f0d47c';
+      ctx.font='800 23px Saira Condensed, Arial';
+      ctx.fillText(String(member.position||'—').toUpperCase().slice(0,18),548,470);
+      ctx.fillText(member.jersey_number===null||member.jersey_number===undefined?'—':`#${member.jersey_number}`,863,470);
+
+      ctx.fillStyle='#c6b789';
+      ctx.font='900 12px Arial';
+      ctx.fillText('CATEGORIES',530,520);
+      const categoryNames=Array.isArray(member.categories)&&member.categories.length?member.categories:['Belum terdaftar'];
+      ctx.fillStyle='#f0d47c';
+      ctx.font='700 17px Arial';
+      ctx.fillText(categoryNames.join('  •  ').slice(0,70),530,548);
+      ctx.fillStyle='#c6b789';
+      ctx.font='900 12px Arial';
+      ctx.fillText('MEMBER ID',530,586);
+      ctx.fillStyle='#fff4d1';
+      ctx.font='800 22px Saira Condensed, Arial';
+      ctx.fillText(member.member_code,530,620);
+
+      ctx.strokeStyle='rgba(232,195,107,.45)';
+      ctx.beginPath();
+      ctx.moveTo(55,665);
+      ctx.lineTo(1145,665);
+      ctx.stroke();
+      if(qr) ctx.drawImage(qr,55,678,82,82);
+      ctx.fillStyle='#c6b789';
+      ctx.font='900 12px Arial';
+      ctx.fillText('MEMBER QR',148,704);
+
+      const active=isPassActive(member);
+      ctx.fillStyle=active?'#d6ad4d':'#ff8278';
+      ctx.beginPath();
+      ctx.arc(820,697,8,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle='#c6b789';
+      ctx.font='900 12px Arial';
+      ctx.fillText('MEMBERSHIP STATUS',842,686);
+      ctx.fillStyle=active?'#f0cc61':'#ff8278';
+      ctx.font='900 30px Saira Condensed, Arial';
+      ctx.fillText(active?'ACTIVE':'INACTIVE',842,720);
+
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png',1));
+      if(!blob) throw new Error('Gambar kartu gagal dibuat.');
+      const url=URL.createObjectURL(blob);
+      const link=document.createElement('a');
+      const safeName=String(member.member_name||'member').replace(/[^A-Za-z0-9_-]+/g,'-').replace(/^-|-$/g,'').toLowerCase();
+      link.href=url;
+      link.download=`ifl-player-pass-${safeName||'member'}.png`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    } catch(error) {
+      window.alert(error.message||'Gagal mengunduh kartu PNG.');
+    } finally {
+      button.disabled=false;
+      button.textContent='UNDUH PNG KARTU';
+    }
+  }
   $('#enlargeQr').addEventListener('click',showQr);
   $('#showQr').addEventListener('click',showQr);
+  $('#downloadCard').addEventListener('click',downloadCardPng);
   $('#closeQr').addEventListener('click',()=>$('#qrDialog').close());
   $('#qrDialog').addEventListener('click',event=>{
     if(event.target===event.currentTarget) event.currentTarget.close();

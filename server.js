@@ -5169,7 +5169,8 @@ app.get('/api/pass/card/:token', async (req, res, next) => {
     return apiError(res, 'Tautan kartu tidak valid atau sudah dicabut.', 404);
   }
   try {
-    const qr = await QRCode.toDataURL(token,{errorCorrectionLevel:'M',margin:1,width:360,
+    const cardUrl = `${getSeoBaseUrl(req)}/player-pass?token=${encodeURIComponent(token)}`;
+    const qr = await QRCode.toDataURL(cardUrl,{errorCorrectionLevel:'M',margin:1,width:360,
       color:{dark:'#101d38',light:'#ffffff'}});
     res.set('Cache-Control','private, no-store');
     res.set('Referrer-Policy','no-referrer');

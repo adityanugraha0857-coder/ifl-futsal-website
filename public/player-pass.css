@@ -82,15 +82,15 @@
 .digital-pass-categories small{color:#c1b58f;font-size:9px}
 .digital-pass-code{display:grid;gap:4px;margin-top:13px;padding-top:10px;border-top:1px solid rgba(232,195,107,.24)}
 .digital-pass-code strong{color:#fff4d1;font:800 15px "Saira Condensed",sans-serif;letter-spacing:1px;overflow-wrap:anywhere}
-.digital-pass-bottom{display:grid;grid-template-columns:minmax(0,1fr) 142px;align-items:center;gap:16px;padding:18px 0 0;border-top:1px solid rgba(232,195,107,.45)}
-.digital-pass-access{position:relative;display:grid;gap:5px;padding-left:22px}
+.digital-pass-bottom{display:grid;grid-template-columns:142px minmax(0,1fr);align-items:center;gap:16px;padding:18px 0 0;border-top:1px solid rgba(232,195,107,.45)}
+.digital-pass-access{position:relative;grid-column:2;grid-row:1;display:grid;gap:5px;padding-left:22px}
 .digital-pass-status-dot{position:absolute;top:4px;left:0;width:11px;height:11px;border:2px solid #111;border-radius:50%;background:#e8c36b;box-shadow:0 0 12px rgba(232,195,107,.75)}
 .digital-pass-access>span:not(.digital-pass-status-dot){color:#c6b789;font-size:7px;font-weight:900;letter-spacing:1.3px}
 .digital-pass-access strong{color:#f0cc61;font:900 24px/.95 "Saira Condensed",sans-serif;letter-spacing:1px}
 .digital-pass-access.inactive .digital-pass-status-dot{background:#ff8278;box-shadow:0 0 12px rgba(255,130,120,.6)}
 .digital-pass-access.inactive strong{color:#ff8278}
 .digital-pass-access small{color:#eee3c5;font-size:8px;font-weight:800;letter-spacing:1px}
-.digital-pass-qr-button{display:grid;justify-items:center;gap:6px;padding:8px;border:1px solid #d6ad4d;border-radius:8px;background:#f8f4e7;color:#16130c;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+.digital-pass-qr-button{grid-column:1;grid-row:1;justify-self:start;display:grid;justify-items:center;gap:6px;padding:8px;border:1px solid #d6ad4d;border-radius:8px;background:#f8f4e7;color:#16130c;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.3)}
 .digital-pass-qr-button img{width:110px;height:110px}
 .digital-pass-qr-button span{font-size:7px;font-weight:900;letter-spacing:.9px}
 .pass-card-actions{display:flex;justify-content:center;gap:9px;margin:16px auto 22px}
@@ -197,7 +197,7 @@
   .digital-pass-categories small{font-size:8px}
   .digital-pass-code{margin-top:9px;padding-top:8px}
   .digital-pass-code strong{font-size:11px}
-  .digital-pass-bottom{grid-template-columns:minmax(0,1fr) 104px;gap:8px;padding-top:13px}
+  .digital-pass-bottom{grid-template-columns:104px minmax(0,1fr);gap:8px;padding-top:13px}
   .digital-pass-access strong{font-size:20px}
   .digital-pass-access small{font-size:7px}
   .digital-pass-qr-button{padding:6px}
