@@ -148,11 +148,13 @@
   function updateRegistrationReadiness() {
     const event = selectedTeamEvent();
     const playerLimit = event?.max_players_per_team || 30;
+    const teamName = $('#teamRegistrationName').value.trim();
     const players = $('#teamRegistrationPlayers').querySelectorAll('[data-registration-player]:checked').length;
     const selectedStaff = [...$('#teamRegistrationStaff').querySelectorAll('[data-registration-staff]:checked')]
       .map(input => state.team?.staff.find(member => member.id === Number(input.value)))
       .filter(Boolean);
     const requirements = [
+      [/^\p{L}+(?: +\p{L}+)*$/u.test(teamName), 'Masukkan nama tim yang unik'],
       [Boolean(event && $('#teamRegistrationCategory').value), 'Pilih turnamen dan kategori'],
       [Boolean(state.team?.logo_name), 'Logo tim sudah tersedia'],
       [players >= 1 && players <= playerLimit, `Pilih 1–${playerLimit} pemain (${players}/${playerLimit})`],
@@ -175,7 +177,7 @@
     const event = selectedTeamEvent();
     const category = $('#teamRegistrationCategory').value;
     const minBirthYear = registrationMinimumBirthYear(event, category);
-    const canChooseMembers = Boolean(event && category && !event.already_registered);
+    const canChooseMembers = Boolean(event && category);
     updateRegistrationEventDetails(event);
     $('#teamRegistrationYearRule').textContent = minBirthYear
       ? `Syarat kategori: pemain harus lahir pada atau setelah tahun ${minBirthYear}. Pemain yang tidak memenuhi syarat tidak bisa dipilih.`
@@ -207,9 +209,12 @@
   }
   async function loadOpenTeamEvents() {
     state.openEvents = await request('/api/team/open-events', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (!$('#teamRegistrationName').value.trim() && state.team?.team_name) {
+      $('#teamRegistrationName').value = state.team.team_name;
+    }
     $('#teamRegistrationEvent').innerHTML = state.openEvents.length
       ? '<option value="">Pilih turnamen...</option>' + state.openEvents.map(event =>
-        `<option value="${event.id}"${event.already_registered ? ' disabled' : ''}>${escapeHtml(event.title)}${event.already_registered ? ` · ${event.registration_status === 'pending' ? 'MENUNGGU PERSETUJUAN' : 'SUDAH TERDAFTAR'}` : ''}</option>`
+        `<option value="${event.id}">${escapeHtml(event.title)}</option>`
       ).join('')
       : '<option value="">Belum ada turnamen yang membuka pendaftaran</option>';
     $('#teamRegistrationCategory').innerHTML = '<option value="">Pilih turnamen terlebih dahulu</option>';
@@ -224,7 +229,7 @@
         `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`
       ).join('')
       : '<option value="">Turnamen ini belum memiliki kategori</option>';
-    $('#teamRegistrationCategory').disabled = !event || event.already_registered || !categories.length;
+    $('#teamRegistrationCategory').disabled = !event || !categories.length;
     renderRegistrationChoices();
   }
   async function openTeamRegistration() {
@@ -261,6 +266,7 @@
         body: JSON.stringify({
           event_id: Number($('#teamRegistrationEvent').value),
           event_category: $('#teamRegistrationCategory').value,
+          team_name: $('#teamRegistrationName').value,
           player_ids: playerIds,
           staff_ids: staffIds
         })
@@ -536,6 +542,7 @@
   $('#teamEventRegistrationForm').addEventListener('submit', submitTeamRegistration);
   $('#teamRegistrationPlayerSearch').addEventListener('input', () => filterRegistrationChoices('player'));
   $('#teamRegistrationStaffSearch').addEventListener('input', () => filterRegistrationChoices('staff'));
+  $('#teamRegistrationName').addEventListener('input', updateRegistrationReadiness);
   $('#teamEventRegistrationForm').addEventListener('change', event => {
     if (event.target.id === 'teamRegistrationEvent') updateRegistrationCategories();
     else if (event.target.id === 'teamRegistrationCategory') renderRegistrationChoices();

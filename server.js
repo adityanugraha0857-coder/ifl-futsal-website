@@ -176,6 +176,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS team_roster_players (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     submission_id INTEGER NOT NULL,
+    team_account_player_id INTEGER,
     player_name TEXT NOT NULL,
     jersey_number INTEGER NOT NULL,
     position TEXT NOT NULL DEFAULT '',
@@ -506,9 +507,14 @@ if (!eventTeamColumns.has('event_category')) {
 if (!eventTeamColumns.has('team_account_id')) {
   db.exec('ALTER TABLE event_teams ADD COLUMN team_account_id INTEGER REFERENCES team_accounts(id) ON DELETE SET NULL');
 }
-db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS event_teams_account_event_idx
-  ON event_teams(event_id, team_account_id) WHERE team_account_id IS NOT NULL`);
+db.exec('DROP INDEX IF EXISTS event_teams_account_event_idx');
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS event_teams_account_category_name_idx
+  ON event_teams(event_id, team_account_id, event_category, team_name COLLATE NOCASE)
+  WHERE team_account_id IS NOT NULL`);
 const rosterPlayerColumns = new Set(db.pragma('table_info(team_roster_players)').map(column => column.name));
+if (!rosterPlayerColumns.has('team_account_player_id')) {
+  db.exec('ALTER TABLE team_roster_players ADD COLUMN team_account_player_id INTEGER');
+}
 if (!rosterPlayerColumns.has('position')) db.exec("ALTER TABLE team_roster_players ADD COLUMN position TEXT NOT NULL DEFAULT ''");
 if (!rosterPlayerColumns.has('birth_place')) db.exec("ALTER TABLE team_roster_players ADD COLUMN birth_place TEXT NOT NULL DEFAULT ''");
 if (!rosterPlayerColumns.has('birth_date')) db.exec("ALTER TABLE team_roster_players ADD COLUMN birth_date TEXT NOT NULL DEFAULT ''");
@@ -583,8 +589,9 @@ if (registrationColumns.has('roster_token')) db.exec('UPDATE participant_registr
 if (!registrationColumns.has('team_account_id')) {
   db.exec('ALTER TABLE participant_registrations ADD COLUMN team_account_id INTEGER REFERENCES team_accounts(id) ON DELETE CASCADE');
 }
-db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS participant_registrations_account_event_idx
-  ON participant_registrations(event_id,team_account_id)
+db.exec('DROP INDEX IF EXISTS participant_registrations_account_event_idx');
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS participant_registrations_account_team_category_idx
+  ON participant_registrations(event_id,team_account_id,event_category,team_name COLLATE NOCASE)
   WHERE team_account_id IS NOT NULL AND status IN ('pending','approved')`);
 if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='team_roster_links'").get()) {
   db.exec('DELETE FROM team_roster_links');
@@ -2249,12 +2256,13 @@ app.get('/api/team/me', requireTeam, (req, res) => {
 app.get('/api/team/open-events', requireTeam, (req, res) => {
   const team = db.prepare('SELECT id,team_name FROM team_accounts WHERE id=?').get(req.session.teamAccountId);
   if (!team) return apiError(res, 'Akun tim tidak ditemukan.', 404);
-  const registeredEvents = new Map();
+  const registrationsByEvent = new Map();
   for (const entry of db.prepare(`SELECT event_id,team_name,team_account_id,'approved' AS status FROM event_teams
     UNION ALL SELECT event_id,team_name,team_account_id,status FROM participant_registrations
       WHERE status IN ('pending','approved')`).all()) {
     if (entry.team_account_id === team.id || normalizeTeamName(entry.team_name) === normalizeTeamName(team.team_name)) {
-      registeredEvents.set(entry.event_id, entry.status);
+      if (!registrationsByEvent.has(entry.event_id)) registrationsByEvent.set(entry.event_id, []);
+      registrationsByEvent.get(entry.event_id).push(entry);
     }
   }
   const events = db.prepare(`SELECT id,title,start_date,end_date,location,status,categories,category_birth_year_minimums,max_players_per_team
@@ -2264,8 +2272,9 @@ app.get('/api/team/open-events', requireTeam, (req, res) => {
     ...event,
     categories: parseCategories(event.categories),
     category_birth_year_minimums: parseCategoryBirthYearMinimums(event.category_birth_year_minimums),
-    already_registered: registeredEvents.has(event.id),
-    registration_status: registeredEvents.get(event.id) || null
+    already_registered: false,
+    registration_status: null,
+    registrations: (registrationsByEvent.get(event.id) || []).map(entry => entry.status)
   })));
 });
 app.post('/api/team/event-registrations', requireTeam, (req, res) => {
@@ -2273,6 +2282,14 @@ app.post('/api/team/event-registrations', requireTeam, (req, res) => {
   const team = db.prepare('SELECT id,team_name,logo_name FROM team_accounts WHERE id=?').get(teamId);
   if (!team) return apiError(res, 'Akun tim tidak ditemukan.', 404);
   if (!team.logo_name) return apiError(res, 'Unggah logo tim di profil sebelum mendaftar turnamen.');
+
+  const requestedTeamName = req.body?.team_name == null
+    ? team.team_name
+    : capitalizeWords(cleanText(req.body.team_name, 100), 100);
+  if (!/^\p{L}+(?: +\p{L}+)*$/u.test(requestedTeamName)) {
+    return apiError(res, 'Nama tim hanya boleh menggunakan huruf dan spasi.');
+  }
+  const teamName = requestedTeamName;
 
   const eventId = Number(req.body?.event_id);
   if (!Number.isInteger(eventId) || eventId < 1) return apiError(res, 'Pilih turnamen yang pendaftarannya dibuka.');
@@ -2322,11 +2339,42 @@ app.post('/api/team/event-registrations', requireTeam, (req, res) => {
   }
 
   const existingTeams = db.prepare(`SELECT team_name,team_account_id FROM event_teams WHERE event_id=?`).all(eventId);
-  const pendingRegistrations = db.prepare(`SELECT team_name,team_account_id FROM participant_registrations
+  const pendingRegistrations = db.prepare(`SELECT team_name,team_account_id,event_category FROM participant_registrations
     WHERE event_id=? AND status IN ('pending','approved')`).all(eventId);
   if ([...existingTeams, ...pendingRegistrations].some(entry =>
-    entry.team_account_id === teamId || normalizeTeamName(entry.team_name) === normalizeTeamName(team.team_name)
-  )) return apiError(res, 'Tim ini sudah terdaftar pada turnamen tersebut.', 409);
+    normalizeTeamName(entry.team_name) === normalizeTeamName(teamName)
+  )) return apiError(res, 'Nama tim tersebut sudah terdaftar pada turnamen ini.', 409);
+  if (pendingRegistrations.some(entry =>
+    entry.team_account_id === teamId &&
+    entry.event_category === eventCategory &&
+    normalizeTeamName(entry.team_name) === normalizeTeamName(teamName)
+  )) return apiError(res, 'Tim dan kategori ini sudah memiliki pendaftaran pada turnamen tersebut.', 409);
+
+  const usedPlayerIds = new Set();
+  for (const registration of db.prepare(`SELECT r.id FROM participant_registrations r
+    WHERE r.event_id=? AND r.team_account_id=? AND r.status IN ('pending','approved')`).all(eventId, teamId)) {
+    const intake = db.prepare('SELECT players_json FROM participant_roster_intakes WHERE registration_id=?')
+      .get(registration.id);
+    if (intake) {
+      JSON.parse(intake.players_json).forEach(player => {
+        if (Number.isInteger(Number(player.team_account_player_id))) usedPlayerIds.add(Number(player.team_account_player_id));
+      });
+    }
+  }
+  for (const player of db.prepare(`SELECT rp.team_account_player_id
+    FROM team_roster_players rp
+    JOIN team_roster_submissions rs ON rs.id=rp.submission_id
+    JOIN event_teams et ON et.id=rs.event_team_id
+    WHERE et.event_id=? AND et.team_account_id=? AND rs.status='approved'
+      AND rp.team_account_player_id IS NOT NULL`).all(eventId, teamId)) {
+    usedPlayerIds.add(Number(player.team_account_player_id));
+  }
+  const duplicatePlayers = players.filter(player => usedPlayerIds.has(player.id));
+  if (duplicatePlayers.length) {
+    return apiError(res, `Pemain berikut sudah masuk lineup tim lain pada event ini: ${
+      duplicatePlayers.map(player => player.player_name).join(', ')
+    }.`, 409);
+  }
   const currentCount = existingTeams.length +
     db.prepare(`SELECT COUNT(*) AS count FROM participant_registrations
       WHERE event_id=? AND status='pending'`).get(eventId).count;
@@ -2335,9 +2383,10 @@ app.post('/api/team/event-registrations', requireTeam, (req, res) => {
   const registerTeam = db.transaction(() => {
     const registration = db.prepare(`INSERT INTO participant_registrations(
       event_id,team_account_id,team_name,logo_name,event_category,roster_required
-    ) VALUES(?,?,?,?,?,1)`).run(eventId, teamId, team.team_name, team.logo_name, eventCategory);
+    ) VALUES(?,?,?,?,?,1)`    ).run(eventId, teamId, teamName, team.logo_name, eventCategory);
     const registrationId = Number(registration.lastInsertRowid);
     const playersForReview = players.map(player => ({
+      team_account_player_id: player.id,
       name: player.player_name,
       number: player.jersey_number,
       position: player.position,
@@ -2364,7 +2413,7 @@ app.post('/api/team/event-registrations', requireTeam, (req, res) => {
       status: 'pending',
       event_title: event.title,
       event_category: eventCategory,
-      team_name: team.team_name,
+      team_name: teamName,
       message: 'Pendaftaran terkirim dan menunggu persetujuan admin.'
     });
   } catch (error) {
@@ -3775,10 +3824,29 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
   if (status === 'approved') {
     const eventTeamCount = db.prepare('SELECT COUNT(*) AS count FROM event_teams WHERE event_id=?').get(registration.event_id).count;
     if (eventTeamCount >= 200) return apiError(res, 'Daftar peserta event sudah mencapai batas 200 tim.', 409);
-    const duplicate = db.prepare('SELECT team_name,team_account_id FROM event_teams WHERE event_id=?').all(registration.event_id)
-      .some(team => (registration.team_account_id && team.team_account_id === registration.team_account_id) ||
-        normalizeTeamName(team.team_name) === normalizeTeamName(registration.team_name));
+    const duplicate = db.prepare('SELECT team_name FROM event_teams WHERE event_id=?').all(registration.event_id)
+      .some(team => normalizeTeamName(team.team_name) === normalizeTeamName(registration.team_name));
     if (duplicate) return apiError(res, 'Nama tim sudah ada di daftar peserta event. Tolak pendaftaran duplikat.');
+    if (registration.team_account_id && registration.roster_required) {
+      const intake = db.prepare('SELECT players_json FROM participant_roster_intakes WHERE registration_id=?')
+        .get(registration.id);
+      if (intake) {
+        const requestedIds = JSON.parse(intake.players_json)
+          .map(player => Number(player.team_account_player_id))
+          .filter(Number.isInteger);
+        if (requestedIds.length) {
+          const usedIds = new Set(db.prepare(`SELECT rp.team_account_player_id
+            FROM team_roster_players rp
+            JOIN team_roster_submissions rs ON rs.id=rp.submission_id
+            JOIN event_teams et ON et.id=rs.event_team_id
+            WHERE et.event_id=? AND et.team_account_id=? AND rs.status='approved'
+              AND rp.team_account_player_id IS NOT NULL`).all(registration.event_id, registration.team_account_id)
+            .map(row => Number(row.team_account_player_id)));
+          const conflict = requestedIds.some(playerId => usedIds.has(playerId));
+          if (conflict) return apiError(res, 'Pemain sudah masuk lineup tim lain pada event ini.', 409);
+        }
+      }
+    }
     const event = db.prepare('SELECT categories,category_birth_year_minimums,max_players_per_team FROM events WHERE id=?')
       .get(registration.event_id);
     if (!event) return apiError(res, 'Event untuk pendaftaran ini tidak ditemukan.', 404);
@@ -3820,10 +3888,11 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
           ) VALUES(?,'approved',CURRENT_TIMESTAMP)`).run(Number(teamResult.lastInsertRowid));
           const submissionId = Number(submission.lastInsertRowid);
           const addPlayer = db.prepare(`INSERT INTO team_roster_players(
-            submission_id,player_name,jersey_number,position,birth_info,photo_name,sort_order
-          ) VALUES(?,?,?,?,?,?,?)`);
+            submission_id,team_account_player_id,player_name,jersey_number,position,birth_info,photo_name,sort_order
+          ) VALUES(?,?,?,?,?,?,?,?)`);
           JSON.parse(intake.players_json).forEach((player, index) => addPlayer.run(
-            submissionId, player.name, player.number, player.position,
+            submissionId, Number.isInteger(Number(player.team_account_player_id)) ? Number(player.team_account_player_id) : null,
+            player.name, player.number, player.position,
             combinedBirthInfo(player.birth_info, player.birth_place, player.birth_date), player.photo, index
           ));
           const addStaff = db.prepare(`INSERT INTO team_roster_staff(

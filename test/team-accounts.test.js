@@ -562,9 +562,29 @@ test('team accounts manage a private roster and publish their team profile', asy
       body: JSON.stringify(registrationPayload)
     }, firstCookie);
     assert.equal(repeatRegistration.response.status, 409);
+    const crossTeamDuplicatePlayer = await request('/api/team/event-registrations', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...registrationPayload,
+        team_name: 'Tim Dua',
+        player_ids: [playerId]
+      })
+    }, firstCookie);
+    assert.equal(crossTeamDuplicatePlayer.response.status, 409);
+    assert.match(crossTeamDuplicatePlayer.payload.error, /sudah masuk lineup tim lain/);
+    const secondTeamRegistration = await request('/api/team/event-registrations', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...registrationPayload,
+        team_name: 'Tim Dua',
+        player_ids: [secondEligiblePlayer.id]
+      })
+    }, firstCookie);
+    assert.equal(secondTeamRegistration.response.status, 202);
+    assert.equal(secondTeamRegistration.payload.team_name, 'Tim Dua');
     const openEventsAfterRegistration = await request('/api/team/open-events', {}, firstCookie);
-    assert.equal(openEventsAfterRegistration.payload[0].already_registered, true);
-    assert.equal(openEventsAfterRegistration.payload[0].registration_status, 'approved');
+    assert.equal(openEventsAfterRegistration.payload[0].already_registered, false);
+    assert.equal(openEventsAfterRegistration.payload[0].registration_status, null);
     const disabledLinkCreation = await request(`/api/admin/events/${activityEventId}/registration-link`, {
       method: 'PUT'
     }, adminLogin.cookie);
