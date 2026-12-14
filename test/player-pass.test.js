@@ -200,6 +200,12 @@ test('issues private member cards without storing entry scan history',async t=>{
   assert.ok(adminData.payload.members.some(member=>member.member_name==='Roster Coach'&&member.card_enabled===1));
   assert.equal(adminData.payload.new_accounts.find(account=>account.member_name==='Roster Player').password,'2000-01-02');
   assert.equal(adminData.payload.new_accounts.find(account=>account.member_name==='Roster Coach').password,'12345678');
+  const directory=await request('/api/pass/directory');
+  assert.equal(directory.response.status,200,directory.payload.error);
+  assert.ok(directory.payload.teams.length>0);
+  assert.ok(directory.payload.teams.some(team =>
+    team.members.some(member=>member.member_name==='Tester Anggota'&&member.card_url.startsWith('/player-pass?token='))
+  ));
   const rosterPlayerAccounts=adminData.payload.members.filter(member=>
     member.member_name==='Roster Player'&&member.source_type==='team_player'
   );

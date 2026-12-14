@@ -158,8 +158,7 @@
       [Boolean(event && $('#teamRegistrationCategory').value), 'Pilih turnamen dan kategori'],
       [Boolean(state.team?.logo_name), 'Logo tim sudah tersedia'],
       [players >= 1 && players <= playerLimit, `Pilih 1–${playerLimit} pemain (${players}/${playerLimit})`],
-      [selectedStaff.some(member => member.role === 'Pelatih'), 'Pilih minimal 1 pelatih'],
-      [selectedStaff.some(member => member.role === 'Ofisial'), 'Pilih minimal 1 ofisial']
+      [selectedStaff.length >= 1 && selectedStaff.length <= 2, `Pilih 1–2 pelatih/ofisial (${selectedStaff.length}/2)`]
     ];
     $('#teamRegistrationRequirements').innerHTML = requirements.map(([complete, label]) =>
       `<li class="${complete ? 'is-complete' : ''}"><span aria-hidden="true">${complete ? '✓' : '○'}</span>${label}</li>`
@@ -254,9 +253,8 @@
       .map(input => Number(input.value));
     const selectedStaff = state.team.staff.filter(member => staffIds.includes(member.id));
     if (!playerIds.length) return message('#teamEventRegistrationMessage', 'Pilih minimal satu pemain.', true);
-    if (!selectedStaff.some(member => member.role === 'Pelatih') || !selectedStaff.some(member => member.role === 'Ofisial')) {
-      return message('#teamEventRegistrationMessage', 'Pilih minimal satu pelatih dan satu ofisial.', true);
-    }
+    if (!staffIds.length) return message('#teamEventRegistrationMessage', 'Pilih minimal satu pelatih/ofisial.', true);
+    if (staffIds.length > 2) return message('#teamEventRegistrationMessage', 'Maksimal 2 pelatih/ofisial.', true);
     const button = $('#submitTeamEventRegistration');
     button.disabled = true;
     message('#teamEventRegistrationMessage', '');
@@ -558,6 +556,13 @@
       event.target.closest('.team-registration-choice').classList.toggle('is-selected', event.target.checked);
       updateRegistrationSelectionCounts();
     } else if (event.target.matches('[data-registration-staff]')) {
+      const selectedCount = $('#teamRegistrationStaff').querySelectorAll('[data-registration-staff]:checked').length;
+      if (event.target.checked && selectedCount > 2) {
+        event.target.checked = false;
+        message('#teamEventRegistrationMessage', 'Maksimal 2 pelatih/ofisial dapat didaftarkan untuk event ini.', true);
+      } else {
+        message('#teamEventRegistrationMessage', '');
+      }
       event.target.closest('.team-registration-choice').classList.toggle('is-selected', event.target.checked);
       updateRegistrationSelectionCounts();
     }

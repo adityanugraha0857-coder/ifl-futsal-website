@@ -260,7 +260,7 @@ test('team accounts manage a private roster and publish their team profile', asy
         birth_place: 'Pontianak', birth_date: '2005-04-15', nik: '2234567890123456'
       })
     }, firstCookie);
-    assert.equal(duplicateNumber.response.status, 409);
+    assert.equal(duplicateNumber.response.status, 201);
     const playerPhotoBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
     const playerPhoto = await request(`/api/team/players/${playerId}/photo`, {
       method: 'PUT',
@@ -301,7 +301,7 @@ test('team accounts manage a private roster and publish their team profile', asy
     });
     assert.equal(ownPlayerPhoto.status, 200);
     let incompletePlayerId;
-    for (let index = 0; index < 299; index++) {
+    for (let index = 0; index < 298; index++) {
       const rosterPlayer = await request('/api/team/players', {
         method: 'POST',
         body: JSON.stringify({
@@ -325,11 +325,11 @@ test('team accounts manage a private roster and publish their team profile', asy
     const duplicateNumberEdit = await request(`/api/team/players/${playerId}`, {
       method: 'PUT',
       body: JSON.stringify({
-        name: 'Pemain Diperbarui', number: 100, position: 'Anchor',
-        birth_place: 'Singkawang', birth_date: '2005-04-16', nik: '1234567890123456'
+        name: 'Pemain Diperbarui', number: 100, position: 'Kiper',
+        birth_place: 'Singkawang', birth_date: dateOnly(birthDateForAge16), nik: '1234567890123456'
       })
     }, firstCookie);
-    assert.equal(duplicateNumberEdit.response.status, 409);
+    assert.equal(duplicateNumberEdit.response.status, 200);
 
     const addStaff = await request('/api/team/staff', {
       method: 'POST',
@@ -437,7 +437,7 @@ test('team accounts manage a private roster and publish their team profile', asy
     assert.equal(firstTeam.event_count, 1);
     const teamPrivateProfile = await request('/api/team/me', {}, firstCookie);
     assert.equal(teamPrivateProfile.payload.players.length, 300);
-    assert.equal(teamPrivateProfile.payload.players[0].nik, '1234567890123456');
+    assert.equal(teamPrivateProfile.payload.players.find(player => player.id === playerId).nik, '1234567890123456');
     assert.equal(teamPrivateProfile.payload.event_count, 1);
     assert.equal(teamPrivateProfile.payload.players.find(player => player.id === playerId).age, 16);
     const registeredBirthYear = Number(dateOnly(birthDateForAge16).slice(0, 4));
@@ -501,6 +501,11 @@ test('team accounts manage a private roster and publish their team profile', asy
       body: JSON.stringify(registrationPayload)
     }, firstCookie);
     assert.equal(ineligibleRegistration.response.status, 409);
+    const oneStaffRegistration = await request('/api/team/event-registrations', {
+      method: 'POST',
+      body: JSON.stringify({ ...registrationPayload, staff_ids: [staffId] })
+    }, firstCookie);
+    assert.equal(oneStaffRegistration.response.status, 409);
     assert.match(ineligibleRegistration.payload.error, /batas tahun lahir minimal/);
     const updateEligibleBirthYear = await request(`/api/admin/events/${activityEventId}`, {
       method: 'PUT',

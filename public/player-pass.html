@@ -20,9 +20,21 @@
       <img src="/assets/ifl-event-logo.jpeg" alt="Logo IFL">
       <span>IFL <b>PLAYER PASS</b><small>DIGITAL MEMBERSHIP</small></span>
     </a>
-    <a class="pass-header-tag" href="/akun-peserta">KELOLA AKUN ↗</a>
+    <a class="pass-header-tag" href="/">BERANDA ↗</a>
   </header>
   <main class="pass-public-main">
+    <section id="passDirectory" hidden>
+      <div class="pass-directory-heading">
+        <p class="eyebrow">ID CARD IFL EVENT</p>
+        <h1>Pilih Tim</h1>
+      </div>
+      <div id="passTeamGrid" class="pass-team-grid"></div>
+    </section>
+    <section id="passTeamDetail" hidden>
+      <button id="passDirectoryBack" class="pass-action-secondary" type="button">← SEMUA TIM</button>
+      <div id="passTeamHeading" class="pass-team-heading"></div>
+      <div id="passMemberGrid" class="pass-member-grid"></div>
+    </section>
     <div id="passLoading" class="pass-loading">MEMUAT KARTU DIGITAL...</div>
     <section id="passError" class="pass-error" role="alert" hidden>
       <strong>TAUTAN KARTU TIDAK AKTIF</strong>

@@ -4,6 +4,56 @@
   const token = new URLSearchParams(location.search).get('token') || '';
   const roleName = role => ({player:'PLAYER',coach:'COACH',official:'OFFICIAL'}[role]||'MEMBER');
   const isPassActive = member => member.status==='active'&&member.source_valid&&Boolean(member.card_enabled);
+  let directoryState = null;
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({
+      '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+    })[character]);
+  }
+  function memberInitials(name) {
+    return String(name || '').split(/\s+/).slice(0,2).map(part => part[0] || '').join('').toUpperCase();
+  }
+  async function loadDirectory() {
+    const response = await fetch('/api/pass/directory', { credentials:'same-origin', cache:'no-store' });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Daftar ID Card tidak dapat dimuat.');
+    directoryState = data;
+    renderDirectory();
+  }
+  function renderDirectory(teamId) {
+    $('#passLoading').hidden = true;
+    if (!directoryState) return;
+    if (teamId) {
+      const team = directoryState.teams.find(item => item.id === teamId);
+      if (!team) return;
+      $('#passDirectory').hidden = true;
+      $('#passTeamDetail').hidden = false;
+      $('#passTeamHeading').innerHTML = `${team.logo_name
+        ? `<img src="/team-logos/${encodeURIComponent(team.logo_name)}" alt="Logo ${escapeHtml(team.name)}">`
+        : `<span>${escapeHtml(team.name.slice(0,2).toUpperCase())}</span>`}<div><p>TEAM CARD</p><h1>${escapeHtml(team.name)}</h1></div>`;
+      $('#passMemberGrid').innerHTML = team.members.map(member => `
+        <a class="pass-member-card" href="${escapeHtml(member.card_url)}">
+          <span class="pass-member-card-photo">${member.photo_name
+            ? `<img src="/team-logos/${encodeURIComponent(member.photo_name)}" alt="Foto ${escapeHtml(member.member_name)}">`
+            : escapeHtml(memberInitials(member.member_name))}</span>
+          <span><small>${escapeHtml(roleName(member.member_type))}</small><strong>${escapeHtml(member.member_name)}</strong><b>${member.jersey_number === null ? escapeHtml(member.position || '—') : `#${escapeHtml(member.jersey_number)} · ${escapeHtml(member.position || '—')}`}</b></span>
+          <em>LIHAT ID CARD ↗</em>
+        </a>`).join('');
+      return;
+    }
+    $('#passTeamDetail').hidden = true;
+    $('#passDirectory').hidden = false;
+    $('#passTeamGrid').innerHTML = directoryState.teams.length
+      ? directoryState.teams.map(team => `
+        <button class="pass-team-card" type="button" data-pass-team="${escapeHtml(team.id)}">
+          ${team.logo_name
+            ? `<img src="/team-logos/${encodeURIComponent(team.logo_name)}" alt="Logo ${escapeHtml(team.name)}">`
+            : `<span>${escapeHtml(team.name.slice(0,2).toUpperCase())}</span>`}
+          <strong>${escapeHtml(team.name)}</strong>
+          <small>${team.members.length} ID CARD</small>
+        </button>`).join('')
+      : '<p class="pass-error">Belum ada ID Card yang aktif.</p>';
+  }
   async function loadPass() {
     if(!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('Tautan kartu tidak valid atau tidak lengkap.');
     const response=await fetch(`/api/pass/card/${encodeURIComponent(token)}`,{
@@ -232,9 +282,22 @@
   $('#qrDialog').addEventListener('click',event=>{
     if(event.target===event.currentTarget) event.currentTarget.close();
   });
-  loadPass().catch(error=>{
-    $('#passLoading').hidden=true;
-    $('#passErrorMessage').textContent=error.message;
-    $('#passError').hidden=false;
+  $('#passTeamGrid').addEventListener('click', event => {
+    const button = event.target.closest('[data-pass-team]');
+    if (button) renderDirectory(button.dataset.passTeam);
   });
+  $('#passDirectoryBack').addEventListener('click', () => renderDirectory());
+  if (token) {
+    loadPass().catch(error=>{
+      $('#passLoading').hidden=true;
+      $('#passErrorMessage').textContent=error.message;
+      $('#passError').hidden=false;
+    });
+  } else {
+    loadDirectory().catch(error=>{
+      $('#passLoading').hidden=true;
+      $('#passErrorMessage').textContent=error.message;
+      $('#passError').hidden=false;
+    });
+  }
 })();

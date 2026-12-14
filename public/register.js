@@ -41,7 +41,7 @@
   }
   function addStaff(role = 'Ofisial') {
     const index = $('#registrationStaff').children.length;
-    if (index >= 10) return message('Maksimal 10 pelatih/ofisial.', true);
+    if (index >= 2) return message('Maksimal 2 pelatih/ofisial.', true);
     const row = document.createElement('fieldset');
     row.className = 'registration-roster-entry';
     row.dataset.staffRow = '';
@@ -260,16 +260,12 @@
     if (!teamName || !category) return message('Nama tim dan kategori wajib dipilih.', true);
     const logoError = fileProblem(logo, 'Logo tim');
     if (logoError) return message(logoError, true);
-    if (!players.length || players.length > 30 || staff.length < 2 || staff.length > 10) {
-      return message('Isi 1–30 pemain dan 2–10 pelatih/ofisial.', true);
+    if (!players.length || players.length > 30 || staff.length < 1 || staff.length > 2) {
+      return message('Isi 1–30 pemain dan 1–2 pelatih/ofisial.', true);
     }
     const jerseys = players.map(player => Number(player.number));
-    if (jerseys.some(number => !Number.isInteger(number) || number < 0 || number > 9999) ||
-        new Set(jerseys).size !== jerseys.length) {
-      return message('Nomor punggung wajib angka 0–9999 dan tidak boleh sama.', true);
-    }
-    if (!staff.some(member => member.role === 'Pelatih') || !staff.some(member => member.role === 'Ofisial')) {
-      return message('Minimal satu pelatih dan satu ofisial wajib diisi.', true);
+    if (jerseys.some(number => !Number.isInteger(number) || number < 0 || number > 9999)) {
+      return message('Nomor punggung wajib angka 0–9999.', true);
     }
     for (const [index, player] of players.entries()) {
       if (!player.name || !player.position || !player.birthInfo) {
