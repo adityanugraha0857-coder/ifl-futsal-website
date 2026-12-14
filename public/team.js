@@ -9,7 +9,7 @@
       ? new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }).format(date)
       : 'Tanggal lahir belum diisi';
   };
-  const validTeamName = value => /^\p{L}+(?: +\p{L}+)*$/u.test(value.trim());
+  const validTeamName = value => /^[\p{L}\p{N}]+(?: +[\p{L}\p{N}]+)*$/u.test(value.trim());
   const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
   const maxPlayerPhotoSize = 2 * 1024 * 1024;
   const state = { team: null, openEvents: [], deleteAction: null };
@@ -154,7 +154,7 @@
       .map(input => state.team?.staff.find(member => member.id === Number(input.value)))
       .filter(Boolean);
     const requirements = [
-      [/^\p{L}+(?: +\p{L}+)*$/u.test(teamName), 'Masukkan nama tim yang unik'],
+      [/^[\p{L}\p{N}]+(?: +[\p{L}\p{N}]+)*$/u.test(teamName), 'Gunakan huruf, angka, dan spasi untuk nama tim'],
       [Boolean(event && $('#teamRegistrationCategory').value), 'Pilih turnamen dan kategori'],
       [Boolean(state.team?.logo_name), 'Logo tim sudah tersedia'],
       [players >= 1 && players <= playerLimit, `Pilih 1–${playerLimit} pemain (${players}/${playerLimit})`],
@@ -579,7 +579,7 @@
   $('#teamProfileForm').addEventListener('submit', async event => {
     event.preventDefault();
     if (!validTeamName($('#profileTeamName').value)) {
-      return message('#profileMessage', 'Nama tim hanya boleh berisi huruf dan spasi.', true);
+      return message('#profileMessage', 'Nama tim hanya boleh berisi huruf, angka, dan spasi.', true);
     }
     try {
       const result = await request('/api/team/profile', {

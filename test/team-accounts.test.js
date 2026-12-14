@@ -178,11 +178,12 @@ test('team accounts manage a private roster and publish their team profile', asy
     assert.equal(changeUsername.payload.username, 'tim-satu');
     assert.equal((await request('/api/team/me', {}, firstCookie)).payload.username, 'tim-satu');
 
-    const invalidProfileName = await request('/api/team/profile', {
+    const numericProfileName = await request('/api/team/profile', {
       method: 'PUT',
       body: JSON.stringify({ team_name: 'Tim 7' })
     }, firstCookie);
-    assert.equal(invalidProfileName.response.status, 400);
+    assert.equal(numericProfileName.response.status, 200);
+    assert.equal(numericProfileName.payload.team_name, 'Tim 7');
     const profileUpdate = await request('/api/team/profile', {
       method: 'PUT',
       body: JSON.stringify({ team_name: 'Tim Satu', team_type: 'Student' })

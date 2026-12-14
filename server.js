@@ -804,7 +804,7 @@ function validImageUpload(contentType, buffer) {
   return false;
 }
 function validTeamAccountName(value) {
-  return value.length <= 100 && /^\p{L}+(?: +\p{L}+)*$/u.test(value);
+  return value.length <= 100 && /^[\p{L}\p{N}]+(?: +[\p{L}\p{N}]+)*$/u.test(value);
 }
 function validTeamUsername(value) {
   return value.length >= 3 && value.length <= 254 && /^[\p{L}\p{N}._@+-]+$/u.test(value);
@@ -2286,8 +2286,8 @@ app.post('/api/team/event-registrations', requireTeam, (req, res) => {
   const requestedTeamName = req.body?.team_name == null
     ? team.team_name
     : capitalizeWords(cleanText(req.body.team_name, 100), 100);
-  if (!/^\p{L}+(?: +\p{L}+)*$/u.test(requestedTeamName)) {
-    return apiError(res, 'Nama tim hanya boleh menggunakan huruf dan spasi.');
+  if (!/^[\p{L}\p{N}]+(?: +[\p{L}\p{N}]+)*$/u.test(requestedTeamName)) {
+    return apiError(res, 'Nama tim hanya boleh menggunakan huruf, angka, dan spasi.');
   }
   const teamName = requestedTeamName;
 
@@ -2460,7 +2460,7 @@ app.post('/api/team/reset-password', (req, res) => {
 });
 app.put('/api/team/profile', requireTeam, (req, res) => {
   const rawTeamName = String(req.body?.team_name ?? '').trim();
-  if (!validTeamAccountName(rawTeamName)) return apiError(res, 'Nama tim hanya boleh berisi huruf dan spasi, maksimal 100 karakter.');
+  if (!validTeamAccountName(rawTeamName)) return apiError(res, 'Nama tim hanya boleh berisi huruf, angka, dan spasi, maksimal 100 karakter.');
   const teamName = capitalizeWords(rawTeamName, 100);
   const rawTeamType = req.body?.team_type;
   const teamType = rawTeamType === 'Klub' ? 'Club'
@@ -2796,7 +2796,7 @@ app.post('/api/admin/teams', requireAdmin, (req, res) => {
   const username = String(req.body?.username ?? '').trim();
   const password = String(req.body?.password ?? '');
   if (!validTeamAccountName(rawTeamName)) {
-    return apiError(res, 'Nama tim hanya boleh berisi huruf dan spasi, maksimal 100 karakter.');
+    return apiError(res, 'Nama tim hanya boleh berisi huruf, angka, dan spasi, maksimal 100 karakter.');
   }
   if (!validTeamUsername(username)) {
     return apiError(res, 'Username harus 3–254 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, @, +, atau -.');
