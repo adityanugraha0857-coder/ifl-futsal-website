@@ -348,6 +348,7 @@
             <div class="form-field"><label>RESET PASSWORD</label><input name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password" placeholder="Password baru (min. 8 karakter)"></div>
             <button class="mini-btn delete" type="submit">RESET PASSWORD</button>
           </form>
+          <button class="mini-btn delete" type="button" data-delete-team-account="${team.id}" data-team-name="${escapeHtml(team.team_name)}">HAPUS AKUN</button>
         </div>
       </details>`).join(''):'<p class="password-hint">Belum ada akun peserta. Buat akun melalui formulir di atas.</p>';
   }
@@ -661,6 +662,21 @@
     } catch(error) {
       msg('#teamAccountMessage',error.message,true);
       button.disabled=false;
+    }
+  });
+  $('#adminTeamAccounts').addEventListener('click',async event=>{
+    const deleteButton=event.target.closest('[data-delete-team-account]');
+    if(!deleteButton) return;
+    const teamName=deleteButton.dataset.teamName;
+    if(!confirm(`Hapus akun tim ${teamName}? Semua pemain, staf, pendaftaran, dan akses login tim ini akan dihapus permanen.`)) return;
+    deleteButton.disabled=true;
+    try {
+      await api(`/api/admin/teams/${deleteButton.dataset.deleteTeamAccount}`,{method:'DELETE'});
+      await refreshData();
+      msg('#teamAccountMessage',`Akun tim ${teamName} berhasil dihapus.`);
+    } catch(error) {
+      msg('#teamAccountMessage',error.message,true);
+      deleteButton.disabled=false;
     }
   });
   $('#votingConfigForm').addEventListener('submit',async event=>{

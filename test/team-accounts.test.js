@@ -704,6 +704,13 @@ test('team accounts manage a private roster and publish their team profile', asy
     assert.equal(deleteVerifiedPlayer.response.status, 200);
     const profileAfterDelete = await request('/api/team/me', {}, newPasswordLogin.cookie);
     assert.equal(profileAfterDelete.payload.players.some(player => player.id === playerId), false);
+    const deleteTeamAccount = await request(`/api/admin/teams/${createdAccount.payload.team.id}`, {
+      method: 'DELETE'
+    }, adminLogin.cookie);
+    assert.equal(deleteTeamAccount.response.status, 200);
+    assert.equal((await request('/api/team/me', {}, newPasswordLogin.cookie)).response.status, 401);
+    const accountListAfterDelete = await request('/api/admin/teams', {}, adminLogin.cookie);
+    assert.equal(accountListAfterDelete.payload.teams.some(team => team.id === createdAccount.payload.team.id), false);
     const logout = await request('/api/logout', { method: 'POST' }, newPasswordLogin.cookie);
     assert.equal(logout.response.status, 200);
     assert.equal((await request('/api/team/me', {}, newPasswordLogin.cookie)).response.status, 401);

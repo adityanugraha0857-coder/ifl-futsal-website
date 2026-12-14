@@ -2857,6 +2857,33 @@ app.put('/api/admin/teams/:id/username', requireAdmin, (req, res) => {
     throw error;
   }
 });
+app.delete('/api/admin/teams/:id', requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID akun tidak valid.');
+
+  const team = db.prepare(`SELECT id,logo_name FROM team_accounts WHERE id=?`).get(id);
+  if (!team) return apiError(res, 'Akun tim tidak ditemukan.', 404);
+
+  const storedNames = [
+    team.logo_name,
+    ...db.prepare('SELECT logo_name FROM participant_registrations WHERE team_account_id=?').all(id).map(row => row.logo_name),
+    ...db.prepare('SELECT photo_name FROM team_account_players WHERE team_account_id=?').all(id).map(row => row.photo_name),
+    ...db.prepare('SELECT photo_name FROM team_account_staff WHERE team_account_id=?').all(id).map(row => row.photo_name),
+    ...db.prepare('SELECT photo_name FROM ifl_members WHERE team_account_id=?').all(id).map(row => row.photo_name),
+    ...db.prepare(`SELECT logo_name FROM event_teams WHERE team_account_id=?`).all(id).map(row => row.logo_name)
+  ].filter(Boolean);
+
+  db.transaction(() => {
+    db.prepare(`DELETE FROM ifl_member_cards
+      WHERE member_id IN (SELECT id FROM ifl_members WHERE team_account_id=? )`).run(id);
+    db.prepare('DELETE FROM ifl_members WHERE team_account_id=?').run(id);
+    db.prepare('DELETE FROM event_teams WHERE team_account_id=?').run(id);
+    db.prepare('DELETE FROM team_accounts WHERE id=?').run(id);
+  })();
+
+  for (const name of [...new Set(storedNames)]) await removeLogoIfUnused(name);
+  res.json({ ok: true, message: 'Akun tim dan data terkait berhasil dihapus.' });
+});
 app.get('/api/admin/team-players/:id/photo', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pemain tidak valid.');
