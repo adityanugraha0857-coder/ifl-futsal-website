@@ -89,6 +89,7 @@
           <p class="password-hint">Hanya admin yang dapat membuat akun. Berikan username dan password awal kepada peserta secara langsung.</p>
           <form id="teamAccountCreateForm" class="admin-form-grid">
             <div class="form-field"><label for="accountTeamName">NAMA TIM *</label><input id="accountTeamName" required maxlength="100" autocomplete="organization"></div>
+            <div class="form-field"><label for="accountTeamType">JENIS TIM *</label><select id="accountTeamType" required><option value="Club">CLUB</option><option value="Student">STUDENT</option></select></div>
             <div class="form-field"><label for="accountUsername">USERNAME *</label><input id="accountUsername" required maxlength="254" autocomplete="off"></div>
             <div class="form-field"><label for="accountPassword">PASSWORD AWAL *</label><input id="accountPassword" type="password" required minlength="8" maxlength="200" autocomplete="new-password"></div>
           </form>

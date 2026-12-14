@@ -621,6 +621,7 @@
         method:'POST',
         body:json({
           team_name:$('#accountTeamName').value,
+          team_type:$('#accountTeamType').value,
           username:$('#accountUsername').value,
           password:$('#accountPassword').value
         })

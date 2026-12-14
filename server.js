@@ -2793,10 +2793,15 @@ app.get('/api/admin/teams', requireAdmin, (req, res) => {
 app.post('/api/admin/teams', requireAdmin, (req, res) => {
   const rawTeamName = String(req.body?.team_name ?? '').trim();
   const teamName = capitalizeWords(rawTeamName, 100);
+  const teamType = req.body?.team_type === 'Student' ? 'Student'
+    : req.body?.team_type === 'Club' ? 'Club' : '';
   const username = String(req.body?.username ?? '').trim();
   const password = String(req.body?.password ?? '');
   if (!validTeamAccountName(rawTeamName)) {
     return apiError(res, 'Nama tim hanya boleh berisi huruf, angka, dan spasi, maksimal 100 karakter.');
+  }
+  if (!['Club', 'Student'].includes(teamType)) {
+    return apiError(res, 'Pilih jenis tim Club atau Student.');
   }
   if (!validTeamUsername(username)) {
     return apiError(res, 'Username harus 3–254 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, @, +, atau -.');
@@ -2805,11 +2810,11 @@ app.post('/api/admin/teams', requireAdmin, (req, res) => {
     return apiError(res, 'Password awal harus terdiri dari 8–200 karakter.');
   }
   try {
-    const result = db.prepare(`INSERT INTO team_accounts(username,password_hash,team_name)
-      VALUES(?,?,?)`).run(username, bcrypt.hashSync(password, 12), teamName);
+    const result = db.prepare(`INSERT INTO team_accounts(username,password_hash,team_name,team_type)
+      VALUES(?,?,?,?)`).run(username, bcrypt.hashSync(password, 12), teamName, teamType);
     res.status(201).json({
       ok: true,
-      team: { id: Number(result.lastInsertRowid), team_name: teamName, username }
+      team: { id: Number(result.lastInsertRowid), team_name: teamName, team_type: teamType, username }
     });
   } catch (error) {
     if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {

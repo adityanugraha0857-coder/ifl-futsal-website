@@ -144,7 +144,7 @@ test('team accounts manage a private roster and publish their team profile', asy
     const unauthenticatedCreate = await request('/api/admin/teams', {
       method: 'POST',
       body: JSON.stringify({
-        team_name: 'Tim Satu', username: 'tim.satu',
+        team_name: 'Tim Satu', team_type: 'Club', username: 'tim.satu',
         password: 'team-one-password-123'
       })
     });
@@ -152,12 +152,13 @@ test('team accounts manage a private roster and publish their team profile', asy
     const createdAccount = await request('/api/admin/teams', {
       method: 'POST',
       body: JSON.stringify({
-        team_name: 'Tim Satu', username: 'tim.satu',
+        team_name: 'Tim Satu', team_type: 'Club', username: 'tim.satu',
         password: 'team-one-password-123'
       })
     }, adminLogin.cookie);
     assert.equal(createdAccount.response.status, 201);
     assert.equal(createdAccount.payload.team.team_name, 'Tim Satu');
+    assert.equal(createdAccount.payload.team.team_type, 'Club');
     const accountList = await request('/api/admin/teams', {}, adminLogin.cookie);
     const managedAccount = accountList.payload.teams.find(team => team.id === createdAccount.payload.team.id);
     assert.equal(managedAccount.username, 'tim.satu');
@@ -194,7 +195,7 @@ test('team accounts manage a private roster and publish their team profile', asy
     const duplicateAdminAccount = await request('/api/admin/teams', {
       method: 'POST',
       body: JSON.stringify({
-        team_name: 'TIM SATU', username: 'tim.dua',
+        team_name: 'TIM SATU', team_type: 'Club', username: 'tim.dua',
         password: 'team-two-password-123'
       })
     }, adminLogin.cookie);
@@ -202,7 +203,7 @@ test('team accounts manage a private roster and publish their team profile', asy
     const resetAccount = await request('/api/admin/teams', {
       method: 'POST',
       body: JSON.stringify({
-        team_name: 'Tim Admin', username: 'admin-reset',
+        team_name: 'Tim Admin', team_type: 'Student', username: 'admin-reset',
         password: 'account-temp-password-123'
       })
     }, adminLogin.cookie);
@@ -375,7 +376,7 @@ test('team accounts manage a private roster and publish their team profile', asy
     const secondAccount = await request('/api/admin/teams', {
       method: 'POST',
       body: JSON.stringify({
-        team_name: 'Tim Dua', username: 'tim.dua',
+        team_name: 'Tim Dua', team_type: 'Student', username: 'tim.dua',
         password: 'team-two-password-123'
       })
     }, adminLogin.cookie);
