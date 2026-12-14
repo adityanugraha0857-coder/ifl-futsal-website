@@ -328,13 +328,19 @@
   }
   function renderTeamAccounts() {
     const teams=Array.isArray(state.teams)?state.teams:[];
-    $('#adminTeamAccounts').innerHTML=teams.length?teams.map(team=>`
+    if(!teams.length){
+      $('#adminTeamAccounts').innerHTML='<p class="password-hint">Belum ada akun peserta. Buat akun melalui formulir di atas.</p>';
+      return;
+    }
+    const teamTypeLabel=team=>team.team_type==='Student'||team.team_type==='Sekolah'?'Student'
+      :'Club';
+    const renderCards=items=>items.map(team=>`
       <details class="admin-account-card">
         <summary class="admin-account-summary">
           <span class="admin-team-logo">${team.logo_name
             ? `<img src="/team-logos/${encodeURIComponent(team.logo_name)}" alt="Logo ${escapeHtml(team.team_name)}">`
             : `<span class="admin-team-logo-empty">${escapeHtml(team.team_name.trim().slice(0,2).toLocaleUpperCase('id-ID')||'T')}</span>`}</span>
-          <span class="admin-team-card-info"><b>${escapeHtml(team.team_name)}</b><small>${escapeHtml(team.team_type === 'Klub' ? 'Club' : team.team_type === 'Sekolah' ? 'Student' : (team.team_type || 'Club'))} · Username ${escapeHtml(team.username)}</small></span>
+          <span class="admin-team-card-info"><b>${escapeHtml(team.team_name)}</b><small>${escapeHtml(teamTypeLabel(team))} · Username ${escapeHtml(team.username)}</small></span>
           <span class="admin-team-counts"><b>${team.players.length} PEMAIN</b><b>${team.staff.length} STAF</b></span>
           <span class="admin-team-open">BUKA <b>↗</b></span>
         </summary>
@@ -350,7 +356,28 @@
           </form>
           <button class="mini-btn delete" type="button" data-delete-team-account="${team.id}" data-team-name="${escapeHtml(team.team_name)}">HAPUS AKUN</button>
         </div>
-      </details>`).join(''):'<p class="password-hint">Belum ada akun peserta. Buat akun melalui formulir di atas.</p>';
+      </details>`).join('');
+    const clubTeams=teams.filter(team=>teamTypeLabel(team)==='Club')
+      .sort((a,b)=>a.team_name.localeCompare(b.team_name,'id'));
+    const studentTeams=teams.filter(team=>teamTypeLabel(team)==='Student')
+      .sort((a,b)=>a.team_name.localeCompare(b.team_name,'id'));
+    $('#adminTeamAccounts').innerHTML=`
+      <section class="admin-account-category">
+        <header class="admin-account-category-heading">
+          <h3>CLUB</h3><span>${clubTeams.length} akun</span>
+        </header>
+        <div class="admin-account-category-grid">${clubTeams.length
+          ?renderCards(clubTeams)
+          :'<p class="password-hint">Belum ada akun peserta jenis Club.</p>'}</div>
+      </section>
+      <section class="admin-account-category">
+        <header class="admin-account-category-heading">
+          <h3>STUDENT</h3><span>${studentTeams.length} akun</span>
+        </header>
+        <div class="admin-account-category-grid">${studentTeams.length
+          ?renderCards(studentTeams)
+          :'<p class="password-hint">Belum ada akun peserta jenis Student.</p>'}</div>
+      </section>`;
   }
   function renderSelectedTeam() {
     const team=(state.teams||[]).find(item=>item.id===state.selectedTeamId);

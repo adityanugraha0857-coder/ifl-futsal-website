@@ -444,6 +444,10 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS ifl_participant_account_tombstones (
+    member_id INTEGER PRIMARY KEY REFERENCES ifl_members(id) ON DELETE CASCADE,
+    deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
   CREATE TABLE IF NOT EXISTS ifl_app_migrations (
     migration_key TEXT PRIMARY KEY,
     applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -4768,6 +4772,9 @@ function ensureParticipantAccount(member) {
   const existing = db.prepare('SELECT id,username FROM ifl_participant_accounts WHERE member_id=?')
     .get(member.id);
   if (existing) return { username: existing.username, created: false };
+  if (db.prepare('SELECT 1 FROM ifl_participant_account_tombstones WHERE member_id=?').get(member.id)) {
+    return { deleted: true };
+  }
   const base = participantUsernameBase(member.member_name);
   let username = base;
   let suffix = 2;
@@ -5109,6 +5116,7 @@ app.post('/api/admin/pass/members/:id/account/reset', requireAdmin, (req, res) =
   if (!member || member.status !== 'active' || !passMemberSourceIsValid(member)) {
     return apiError(res, 'Anggota tidak aktif atau roster belum diverifikasi.', 409);
   }
+  db.prepare('DELETE FROM ifl_participant_account_tombstones WHERE member_id=?').run(memberId);
   const account = ensureParticipantAccount(member);
   const password = participantInitialPassword(member);
   db.prepare(`UPDATE ifl_participant_accounts
@@ -5119,6 +5127,27 @@ app.post('/api/admin/pass/members/:id/account/reset', requireAdmin, (req, res) =
   res.set('Cache-Control', 'no-store').json({
     ok: true, username: current.username, password,
     created: account.created
+  });
+});
+
+app.delete('/api/admin/pass/members/:id/account', requireAdmin, (req, res) => {
+  const memberId = Number(req.params.id);
+  if (!Number.isInteger(memberId) || memberId < 1) return apiError(res, 'ID anggota tidak valid.');
+  const member = db.prepare('SELECT id,member_name FROM ifl_members WHERE id=?').get(memberId);
+  if (!member) return apiError(res, 'Anggota tidak ditemukan.', 404);
+  const account = db.prepare('SELECT id FROM ifl_participant_accounts WHERE member_id=?').get(memberId);
+  if (!account) return apiError(res, 'Akun peserta sudah tidak ada.', 404);
+
+  db.transaction(() => {
+    db.prepare('DELETE FROM ifl_participant_accounts WHERE id=?').run(account.id);
+    db.prepare(`INSERT INTO ifl_participant_account_tombstones(member_id)
+      VALUES(?) ON CONFLICT(member_id) DO UPDATE SET deleted_at=CURRENT_TIMESTAMP`)
+      .run(memberId);
+  })();
+  res.set('Cache-Control', 'no-store').json({
+    ok: true,
+    member_name: member.member_name,
+    message: 'Akun peserta berhasil dihapus.'
   });
 });
 

@@ -121,6 +121,9 @@
           ${member.account_username
             ? `<button class="mini-btn" type="button" data-edit-account="${member.id}">UBAH KREDENSIAL</button>`
             : '<button class="mini-btn" type="button" disabled>AKUN BELUM DIBUAT</button>'}
+          ${member.account_username
+            ? `<button class="mini-btn delete" type="button" data-delete-account="${member.id}">HAPUS AKUN</button>`
+            : ''}
           <button class="mini-btn" type="button" data-member-detail="${member.id}">DETAIL</button>
           ${member.source_type==='manual'?`<button class="mini-btn" type="button" data-edit-member="${member.id}">EDIT</button>`:''}
           <button class="mini-btn" type="button" data-issue-card="${member.id}">${cardActive?'TERBITKAN ULANG':'BUAT / AKTIFKAN KARTU'}</button>
@@ -275,6 +278,14 @@
       if(button.dataset.editMember) return editMember(Number(button.dataset.editMember));
       if(button.dataset.editAccount) {
         return editAccount(Number(button.dataset.editAccount));
+      } else if(button.dataset.deleteAccount) {
+        const member=state.members.find(item=>item.id===Number(button.dataset.deleteAccount));
+        if(!member||!window.confirm(`Hapus akun peserta ${member.member_name}? Akses login dan kredensial peserta ini akan dicabut permanen. Data anggota dan ID Card tidak dihapus.`)) return;
+        button.disabled=true;
+        await api(`/api/admin/pass/members/${button.dataset.deleteAccount}/account`,{method:'DELETE'});
+        await refresh();
+        message('#passMemberMessage',`Akun peserta ${member.member_name} berhasil dihapus.`);
+        return;
       } else if(button.dataset.resetAccount) {
         const member=state.members.find(item=>item.id===Number(button.dataset.resetAccount));
         if(!member||!window.confirm(`Atur ulang login ${member.member_name}? Password baru menjadi tanggal lahir atau 12345678, dan sesi login saat ini akan berakhir.`)) return;

@@ -36,6 +36,12 @@
 .mini-btn{font-weight:800}
 .admin-team-player-list{gap:10px}
 .admin-account-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,450px),1fr));gap:12px}
+.admin-account-category{grid-column:1/-1}
+.admin-account-category-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 10px;padding-bottom:8px;border-bottom:1px solid #302c22}
+.admin-account-category-heading h3{margin:0;color:var(--gold);font:900 20px/1 var(--display);letter-spacing:1px}
+.admin-account-category-heading h3:before{display:none}
+.admin-account-category-heading span{color:#999283;font-size:9px;font-weight:800}
+.admin-account-category-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,450px),1fr));gap:12px}
 .admin-account-card{overflow:hidden;border:1px solid #302c22;border-radius:13px;background:#11110e;transition:border-color .18s,box-shadow .18s}
 .admin-account-card[open]{border-color:#574a30;box-shadow:0 12px 28px rgba(0,0,0,.16)}
 .admin-account-summary{display:grid;grid-template-columns:92px minmax(0,1fr);align-content:center;align-items:center;gap:12px;min-height:238px;padding:22px;background:linear-gradient(145deg,#191812,#11110f);color:var(--white);cursor:pointer;list-style:none;transition:background .18s}
