@@ -120,6 +120,17 @@
 .pass-directory-heading{margin:18px 0 20px;text-align:center}
 .pass-directory-heading .eyebrow{margin:0 0 6px;color:#d6ad4d;font-size:9px;font-weight:900;letter-spacing:1.6px}
 .pass-directory-heading h1{margin:0;color:#fff;font:900 42px/.95 "Saira Condensed",sans-serif;text-transform:uppercase}
+.pass-directory-search{width:min(520px,100%);margin:16px auto 0}
+.pass-directory-search input{width:100%;min-height:46px;padding:10px 13px;border:1px solid rgba(232,195,107,.38);border-radius:9px;background:#11100b;color:#fff;font-family:Barlow,Arial,sans-serif;font-size:12px;outline:none}
+.pass-directory-search input:focus{border-color:#e8c36b;box-shadow:0 0 0 3px rgba(232,195,107,.12)}
+.pass-role-filter{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.pass-role-filter button{min-height:38px;padding:8px 13px;border:1px solid rgba(232,195,107,.32);border-radius:999px;background:#17140d;color:#c6b789;font-size:8px;font-weight:900;letter-spacing:.7px;cursor:pointer}
+.pass-role-filter button.active{border-color:#e8c36b;background:#e8c36b;color:#171208}
+.pass-member-section{grid-column:1/-1;margin-bottom:10px}
+.pass-member-section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;padding-bottom:7px;border-bottom:1px solid rgba(232,195,107,.28)}
+.pass-member-section-heading h2{margin:0;color:#f2d578;font:900 22px/1 "Saira Condensed",sans-serif;letter-spacing:.8px}
+.pass-member-section-heading span{color:#c6b789;font-size:8px;font-weight:900;letter-spacing:.7px}
+.pass-member-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .pass-team-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .pass-team-grid>.pass-team-card{display:grid;min-height:190px;place-items:center;align-content:center;gap:10px;padding:18px;border:1px solid rgba(232,195,107,.38);border-radius:14px;background:linear-gradient(145deg,#17140d,#0b0b09);color:#fff;cursor:pointer;text-align:center}
 .pass-team-card img{width:92px;height:92px;border:1px solid #d6ad4d;border-radius:14px;object-fit:cover}
@@ -188,6 +199,7 @@
 @media(max-width:650px){
   .pass-team-grid{grid-template-columns:1fr}
   .pass-member-grid{grid-template-columns:1fr}
+  .pass-member-group{grid-template-columns:1fr}
   .pass-member-card{grid-template-columns:62px minmax(0,1fr)}
   .pass-member-card em{grid-column:2}
   .pass-directory-heading h1{font-size:34px}

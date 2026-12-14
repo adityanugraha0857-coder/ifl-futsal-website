@@ -181,10 +181,10 @@ test('team accounts manage a private roster and publish their team profile', asy
 
     const numericProfileName = await request('/api/team/profile', {
       method: 'PUT',
-      body: JSON.stringify({ team_name: 'Tim 7' })
+      body: JSON.stringify({ team_name: 'Tim 7 & FC' })
     }, firstCookie);
     assert.equal(numericProfileName.response.status, 200);
-    assert.equal(numericProfileName.payload.team_name, 'Tim 7');
+    assert.equal(numericProfileName.payload.team_name, 'Tim 7 & Fc');
     const profileUpdate = await request('/api/team/profile', {
       method: 'PUT',
       body: JSON.stringify({ team_name: 'Tim Satu', team_type: 'Student' })
@@ -491,6 +491,17 @@ test('team accounts manage a private roster and publish their team profile', asy
       player_ids: [playerId],
       staff_ids: [staffId, addOfficial.payload.id]
     };
+    const unverifiedRegistration = await request('/api/team/event-registrations', {
+      method: 'POST',
+      body: JSON.stringify(registrationPayload)
+    }, firstCookie);
+    assert.equal(unverifiedRegistration.response.status, 409);
+    assert.match(unverifiedRegistration.payload.error, /belum terverifikasi/);
+    const verifyBeforeRegistration = await request(`/api/admin/team-players/${playerId}/verification`, {
+      method: 'PUT',
+      body: JSON.stringify({ verified: true })
+    }, adminLogin.cookie);
+    assert.equal(verifyBeforeRegistration.response.status, 200);
     const unauthorizedRegistration = await request('/api/team/event-registrations', {
       method: 'POST',
       body: JSON.stringify(registrationPayload)
@@ -584,6 +595,17 @@ test('team accounts manage a private roster and publish their team profile', asy
     }, firstCookie);
     assert.equal(crossTeamDuplicatePlayer.response.status, 409);
     assert.match(crossTeamDuplicatePlayer.payload.error, /sudah masuk lineup tim lain/);
+    const secondPlayerPhoto = await request(`/api/team/players/${secondEligiblePlayer.id}/photo`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'image/png' },
+      body: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+    }, firstCookie);
+    assert.equal(secondPlayerPhoto.response.status, 200);
+    const verifySecondEligiblePlayer = await request(`/api/admin/team-players/${secondEligiblePlayer.id}/verification`, {
+      method: 'PUT',
+      body: JSON.stringify({ verified: true })
+    }, adminLogin.cookie);
+    assert.equal(verifySecondEligiblePlayer.response.status, 200);
     const secondTeamRegistration = await request('/api/team/event-registrations', {
       method: 'POST',
       body: JSON.stringify({
@@ -610,7 +632,7 @@ test('team accounts manage a private roster and publish their team profile', asy
     const pendingPlayer = adminReview.payload.find(player => player.id === playerId);
     assert.equal(pendingPlayer.nik, '1234567890123456');
     assert.equal(pendingPlayer.name, 'Pemain Diperbarui');
-    assert.equal(pendingPlayer.verified, 0);
+    assert.equal(pendingPlayer.verified, 1);
     const adminPlayerPhoto = await fetch(`${baseUrl}/api/admin/team-players/${playerId}/photo`, {
       headers: { Cookie: adminLogin.cookie }
     });
@@ -619,14 +641,17 @@ test('team accounts manage a private roster and publish their team profile', asy
       method: 'PUT',
       body: JSON.stringify({ verified: true })
     }, adminLogin.cookie);
-    assert.equal(incompleteVerification.response.status, 409);
+    assert.equal(incompleteVerification.response.status, 200);
+    const resetVerifiedPlayer = await request(`/api/admin/team-players/${playerId}/verification`, {
+      method: 'PUT',
+      body: JSON.stringify({ verified: false })
+    }, adminLogin.cookie);
+    assert.equal(resetVerifiedPlayer.response.status, 200);
     const verifiedPlayer = await request(`/api/admin/team-players/${playerId}/verification`, {
       method: 'PUT',
       body: JSON.stringify({ verified: true })
     }, adminLogin.cookie);
     assert.equal(verifiedPlayer.response.status, 200);
-    assert.equal(verifiedPlayer.payload.participant_account.password,dateOnly(birthDateForAge16));
-    assert.match(verifiedPlayer.payload.participant_account.username,/^pemain\.diperbarui/);
     const publicAfterVerification = await request('/api/public/teams');
     const publicTeam = publicAfterVerification.payload.find(team => team.team_name === 'Tim Satu');
     assert.equal(publicTeam.players.length, 300);

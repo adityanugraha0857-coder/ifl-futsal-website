@@ -5,6 +5,7 @@
   const roleName = role => ({player:'PLAYER',coach:'COACH',official:'OFFICIAL'}[role]||'MEMBER');
   const isPassActive = member => member.status==='active'&&member.source_valid&&Boolean(member.card_enabled);
   let directoryState = null;
+  let activePassRole = 'all';
   function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, character => ({
       '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
@@ -26,25 +27,53 @@
     if (teamId) {
       const team = directoryState.teams.find(item => item.id === teamId);
       if (!team) return;
+      const search = $('#passMemberSearch')?.value.trim().toLocaleLowerCase('id-ID') || '';
       $('#passDirectory').hidden = true;
       $('#passTeamDetail').hidden = false;
       $('#passTeamHeading').innerHTML = `${team.logo_name
         ? `<img src="/team-logos/${encodeURIComponent(team.logo_name)}" alt="Logo ${escapeHtml(team.name)}">`
         : `<span>${escapeHtml(team.name.slice(0,2).toUpperCase())}</span>`}<div><p>TEAM CARD</p><h1>${escapeHtml(team.name)}</h1></div>`;
-      $('#passMemberGrid').innerHTML = team.members.map(member => `
+      const members = team.members.filter(member =>
+        !search || `${member.member_name} ${member.member_code} ${member.position || ''} ${team.name}`
+          .toLocaleLowerCase('id-ID').includes(search));
+      const memberCard = member => `
         <a class="pass-member-card" href="${escapeHtml(member.card_url)}">
           <span class="pass-member-card-photo">${member.photo_name
             ? `<img src="/team-logos/${encodeURIComponent(member.photo_name)}" alt="Foto ${escapeHtml(member.member_name)}">`
             : escapeHtml(memberInitials(member.member_name))}</span>
           <span><small>${escapeHtml(roleName(member.member_type))}</small><strong>${escapeHtml(member.member_name)}</strong><b>${member.jersey_number === null ? escapeHtml(member.position || '—') : `#${escapeHtml(member.jersey_number)} · ${escapeHtml(member.position || '—')}`}</b></span>
           <em>LIHAT ID CARD ↗</em>
-        </a>`).join('');
+        </a>`;
+      const roleLabels = { player: 'PEMAIN', staff: 'STAF' };
+      const groups = activePassRole === 'all'
+        ? Object.entries(roleLabels).map(([role, label]) =>
+          [label, role === 'staff'
+            ? members.filter(member => member.member_type === 'coach' || member.member_type === 'official')
+            : members.filter(member => member.member_type === role)])
+        : [[roleLabels[activePassRole], activePassRole === 'staff'
+          ? members.filter(member => member.member_type === 'coach' || member.member_type === 'official')
+          : members.filter(member => member.member_type === activePassRole)]];
+      const visibleGroups = groups.filter(([, groupMembers]) => groupMembers.length > 0);
+      $('#passMemberGrid').innerHTML = visibleGroups.length
+        ? visibleGroups.map(([label, groupMembers]) => `
+          <section class="pass-member-section">
+            <div class="pass-member-section-heading">
+              <h2>${escapeHtml(label)}</h2>
+              <span>${groupMembers.length} ID CARD</span>
+            </div>
+            <div class="pass-member-group">${groupMembers.map(memberCard).join('')}</div>
+          </section>`).join('')
+        : '<p class="pass-error">Tidak ada anggota sesuai pencarian.</p>';
       return;
     }
     $('#passTeamDetail').hidden = true;
     $('#passDirectory').hidden = false;
-    $('#passTeamGrid').innerHTML = directoryState.teams.length
-      ? directoryState.teams.map(team => `
+    const search = $('#passTeamSearch')?.value.trim().toLocaleLowerCase('id-ID') || '';
+    const teams = directoryState.teams.filter(team =>
+        !search || `${team.name} ${team.members.map(member => member.member_name).join(' ')}`
+          .toLocaleLowerCase('id-ID').includes(search));
+    $('#passTeamGrid').innerHTML = teams.length
+        ? teams.map(team => `
         <button class="pass-team-card" type="button" data-pass-team="${escapeHtml(team.id)}">
           ${team.logo_name
             ? `<img src="/team-logos/${encodeURIComponent(team.logo_name)}" alt="Logo ${escapeHtml(team.name)}">`
@@ -282,6 +311,29 @@
   $('#qrDialog').addEventListener('click',event=>{
     if(event.target===event.currentTarget) event.currentTarget.close();
   });
+  $('#passTeamSearch').addEventListener('input', () => {
+    const teamDetailVisible = !$('#passTeamDetail').hidden;
+    renderDirectory(teamDetailVisible ? stateActiveTeamId() : undefined);
+  });
+  $('#passMemberSearch').addEventListener('input', () => {
+    renderDirectory(stateActiveTeamId());
+  });
+  document.querySelectorAll('[data-pass-role]').forEach(button => {
+    button.addEventListener('click', () => {
+      activePassRole = button.dataset.passRole;
+      document.querySelectorAll('[data-pass-role]').forEach(item =>
+        item.classList.toggle('active', item === button));
+      renderDirectory(stateActiveTeamId());
+    });
+  });
+  function stateActiveTeamId() {
+    const heading = $('#passTeamHeading');
+    if (!heading) return undefined;
+    const teamName = heading.querySelector('h1')?.textContent || '';
+    return directoryState?.teams.find(team =>
+      team.name.toLocaleLowerCase('id-ID') === teamName.toLocaleLowerCase('id-ID')
+    )?.id;
+  }
   $('#passTeamGrid').addEventListener('click', event => {
     const button = event.target.closest('[data-pass-team]');
     if (button) renderDirectory(button.dataset.passTeam);

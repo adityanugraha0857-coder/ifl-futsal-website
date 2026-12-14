@@ -27,12 +27,23 @@
       <div class="pass-directory-heading">
         <p class="eyebrow">ID CARD IFL EVENT</p>
         <h1>Pilih Tim</h1>
+        <div class="pass-directory-search">
+          <input id="passTeamSearch" type="search" placeholder="Cari nama tim atau anggota..." autocomplete="off" aria-label="Cari nama tim atau anggota">
+        </div>
       </div>
       <div id="passTeamGrid" class="pass-team-grid"></div>
     </section>
     <section id="passTeamDetail" hidden>
       <button id="passDirectoryBack" class="pass-action-secondary" type="button">← SEMUA TIM</button>
       <div id="passTeamHeading" class="pass-team-heading"></div>
+      <div class="pass-directory-search pass-member-search">
+        <input id="passMemberSearch" type="search" placeholder="Cari nama atau nomor anggota..." autocomplete="off" aria-label="Cari nama atau nomor anggota">
+      </div>
+      <div class="pass-role-filter" role="group" aria-label="Filter jenis ID Card">
+        <button type="button" class="active" data-pass-role="all">SEMUA</button>
+        <button type="button" data-pass-role="player">PEMAIN</button>
+        <button type="button" data-pass-role="staff">STAF</button>
+      </div>
       <div id="passMemberGrid" class="pass-member-grid"></div>
     </section>
     <div id="passLoading" class="pass-loading">MEMUAT KARTU DIGITAL...</div>

@@ -9,7 +9,7 @@
       ? new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }).format(date)
       : 'Tanggal lahir belum diisi';
   };
-  const validTeamName = value => /^[\p{L}\p{N}]+(?: +[\p{L}\p{N}]+)*$/u.test(value.trim());
+  const validTeamName = value => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 100;
   const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
   const maxPlayerPhotoSize = 2 * 1024 * 1024;
   const state = { team: null, openEvents: [], deleteAction: null };
@@ -154,7 +154,7 @@
       .map(input => state.team?.staff.find(member => member.id === Number(input.value)))
       .filter(Boolean);
     const requirements = [
-      [/^[\p{L}\p{N}]+(?: +[\p{L}\p{N}]+)*$/u.test(teamName), 'Gunakan huruf, angka, dan spasi untuk nama tim'],
+      [teamName.length > 0 && teamName.length <= 100, 'Nama tim wajib diisi (maksimal 100 karakter)'],
       [Boolean(event && $('#teamRegistrationCategory').value), 'Pilih turnamen dan kategori'],
       [Boolean(state.team?.logo_name), 'Logo tim sudah tersedia'],
       [players >= 1 && players <= playerLimit, `Pilih 1–${playerLimit} pemain (${players}/${playerLimit})`],
@@ -186,10 +186,12 @@
     $('#teamRegistrationPlayers').innerHTML = players.length ? players.map(player => {
       const birthYear = /^(\d{4})-\d{2}-\d{2}$/.exec(player.birth_date || '')?.[1];
       const meetsBirthYearRule = minBirthYear === null || (birthYear && Number(birthYear) >= minBirthYear);
-      const eligible = canChooseMembers && meetsBirthYearRule;
+      const verified = Number(player.verified) === 1;
+      const eligible = canChooseMembers && verified && meetsBirthYearRule;
       const birthLabel = birthYear ? `Lahir ${birthYear}` : 'Tanggal lahir belum lengkap';
       const eligibilityLabel = !canChooseMembers
         ? `${birthLabel} · Pilih kategori terlebih dahulu`
+        : !verified ? `${birthLabel} · Belum terverifikasi admin`
         : meetsBirthYearRule ? birthLabel : `${birthLabel} · Tidak memenuhi syarat (minimal ${minBirthYear})`;
       return `<label class="team-registration-choice${eligible ? '' : ' is-ineligible'}" data-registration-choice>
         <input type="checkbox" data-registration-player value="${player.id}"${eligible ? '' : ' disabled'}>
@@ -584,7 +586,7 @@
   $('#teamProfileForm').addEventListener('submit', async event => {
     event.preventDefault();
     if (!validTeamName($('#profileTeamName').value)) {
-      return message('#profileMessage', 'Nama tim hanya boleh berisi huruf, angka, dan spasi.', true);
+      return message('#profileMessage', 'Nama tim wajib diisi dan maksimal 100 karakter.', true);
     }
     try {
       const result = await request('/api/team/profile', {

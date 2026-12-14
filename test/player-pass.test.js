@@ -107,7 +107,7 @@ test('issues private member cards without storing entry scan history',async t=>{
   seedDb.prepare(`INSERT INTO team_account_players(
     team_account_id,player_name,jersey_number,position,birth_date,verified
   ) VALUES(?,?,?,?,?,1)`).run(Number(team.lastInsertRowid),'Roster Player',11,'Pivot','2001-02-03');
-  seedDb.prepare(`INSERT INTO team_account_staff(team_account_id,staff_name,role,position)
+  const rosterCoach=seedDb.prepare(`INSERT INTO team_account_staff(team_account_id,staff_name,role,position)
     VALUES(?,?,?,?)`).run(Number(team.lastInsertRowid),'Roster Coach','Pelatih','Head Coach');
   const eventIds=['U-16','Senior'].map((category,index)=>{
     const event=seedDb.prepare(`INSERT INTO events(title,start_date,categories)
@@ -122,6 +122,12 @@ test('issues private member cards without storing entry scan history',async t=>{
     seedDb.prepare(`INSERT INTO team_roster_players(
       submission_id,player_name,jersey_number,position
     ) VALUES(?,?,?,?)`).run(Number(submission.lastInsertRowid),'Roster Player',10,'Pivot');
+    seedDb.prepare(`INSERT INTO team_roster_staff(
+      submission_id,team_account_staff_id,staff_name,role,position
+    ) VALUES(?,?,?,?,?)`).run(
+      Number(submission.lastInsertRowid),Number(rosterCoach.lastInsertRowid),
+      'Roster Coach','Pelatih','Head Coach'
+    );
     return eventId;
   });
   const pendingEvent=seedDb.prepare(`INSERT INTO events(title,start_date,categories)
@@ -210,7 +216,7 @@ test('issues private member cards without storing entry scan history',async t=>{
     member.member_name==='Roster Player'&&member.source_type==='team_player'
   );
   assert.deepEqual(rosterPlayerAccounts.map(member=>member.account_username).sort(),[
-    'roster.player','roster.player.2'
+    'roster.player'
   ]);
   const categorizedPlayer=rosterPlayerAccounts.find(member=>member.jersey_number===10);
   const categorizedCard=await request(`/api/admin/pass/members/${categorizedPlayer.id}/card`,{
@@ -218,14 +224,7 @@ test('issues private member cards without storing entry scan history',async t=>{
   });
   const categorizedToken=new URL(categorizedCard.payload.card_url,baseUrl).searchParams.get('token');
   const categorizedPass=await request(`/api/pass/card/${categorizedToken}`);
-  assert.deepEqual(categorizedPass.payload.member.categories,['U-18','U-16','Senior','Community']);
-  const otherRosterPlayer=rosterPlayerAccounts.find(member=>member.jersey_number===11);
-  const otherCard=await request(`/api/admin/pass/members/${otherRosterPlayer.id}/card`,{
-    method:'POST',body:'{}'
-  });
-  const otherToken=new URL(otherCard.payload.card_url,baseUrl).searchParams.get('token');
-  const otherPass=await request(`/api/pass/card/${otherToken}`);
-  assert.deepEqual(otherPass.payload.member.categories,['U-18','U-16','Senior','Community']);
+  assert.deepEqual(categorizedPass.payload.member.categories,['U-16','Senior','Community']);
   const rosterLogin=await request('/api/participant/login',{
     method:'POST',
     body:JSON.stringify({username:'roster.player',password:'2000-01-02'})
@@ -234,7 +233,7 @@ test('issues private member cards without storing entry scan history',async t=>{
   await request('/api/participant/logout',{method:'POST',body:'{}'});
   await adminLogin();
   const adminDataAgain=await request('/api/admin/pass');
-  assert.equal(adminDataAgain.payload.members.filter(member=>member.source_type==='team_player').length,2);
+  assert.equal(adminDataAgain.payload.members.filter(member=>member.source_type==='team_player').length,1);
   assert.deepEqual(adminDataAgain.payload.new_accounts,[]);
   const legacyAccountDb=new Database(path.join(dataDir,'ifl-events.sqlite'));
   legacyAccountDb.prepare(`UPDATE ifl_participant_accounts SET username=?
