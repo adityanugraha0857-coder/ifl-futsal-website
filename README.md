@@ -18,7 +18,7 @@ Website event futsal dengan tampilan hitam-emas mengikuti logo yang diberikan. T
    - Windows CMD: `copy .env.example .env`
    - PowerShell: `Copy-Item .env.example .env`
    - macOS/Linux: `cp .env.example .env`
-5. Edit `.env`. Ganti `SESSION_SECRET` dengan string acak minimal 32 karakter. Isi `ADMIN_USERNAME` dan `ADMIN_PASSWORD` dengan akun milik Anda. Jangan gunakan password contoh atau membagikan file `.env`. Password harus minimal 12 karakter.
+5. Edit `.env`. Ganti `SESSION_SECRET` dengan string acak minimal 32 karakter. Isi `ADMIN_USERNAME` dan `ADMIN_PASSWORD` dengan akun milik Anda. Jangan gunakan password contoh atau membagikan file `.env`. Password harus minimal 8 karakter.
 6. Siapkan akun admin:
    ```bash
    npm run init-admin
@@ -94,7 +94,7 @@ Tim yang sudah login dapat mengirim pendaftaran untuk event berstatus **Pendafta
 Data identitas pass dan kartu disimpan di tabel `ifl_*` terpisah. Saat server dijalankan, tabel lama untuk log scan, hak akses event, dan akun petugas gate dihapus. Foto manual disimpan di `DATA_DIR/team-logos/`, sehingga direktori tersebut harus persisten pada hosting.
 
 ### Voting pemain
-1. Pengunjung membuka `/voting`, lalu membuat akun dengan nama, email, WhatsApp, dan password minimal 12 karakter.
+1. Pengunjung membuka `/voting`, lalu membuat akun dengan nama, email, WhatsApp, dan password minimal 8 karakter.
 2. Dengan Midtrans aktif, pemilih memilih voucher Rp10.000/10 poin, Rp15.000/15 poin, atau Rp20.000/20 poin untuk membuat QRIS dinamis. Pembayaran diverifikasi melalui notifikasi server Midtrans dan poin ditambahkan otomatis. Tanpa kredensial Midtrans, sistem tetap memakai QRIS manual yang diunggah admin dan bukti yang disetujui admin.
 3. Admin membuka voting pada event dan kategori yang sudah memiliki roster pemain disetujui. Setiap vote memakai 1 poin.
 4. Pemilih memilih event/kategori, memberi vote kepada pemain, lalu melihat saldo, leaderboard, dan riwayat transaksinya. Leaderboard dipisahkan per event/kategori; admin dapat melihat transaksi dan aktivitas voting terbaru.
@@ -165,14 +165,14 @@ ifl-futsal-website/
 1. Unggah isi folder proyek ini ke root repositori GitHub (jangan unggah `.env`, `data/`, atau `node_modules/`).
 2. Buat **Web Service** dari repositori tersebut di Render. Build command: `npm install`; Start command: `npm start`.
 3. Tambahkan persistent disk dengan mount path `/var/data` (layanan web dan disk persisten Render berbayar).
-4. Atur environment variables: `NODE_ENV=production`, `DATA_DIR=/var/data`, `SESSION_SECRET` (acak minimal 32 karakter), `ADMIN_USERNAME`, dan `ADMIN_PASSWORD` (unik, minimal 12 karakter). Untuk QRIS otomatis, atur `MIDTRANS_SERVER_KEY`, `MIDTRANS_ENV=production`, dan `MIDTRANS_API_BASE_URL=https://api.midtrans.com` setelah pengujian sandbox berhasil.
+4. Atur environment variables: `NODE_ENV=production`, `DATA_DIR=/var/data`, `SESSION_SECRET` (acak minimal 32 karakter), `ADMIN_USERNAME`, dan `ADMIN_PASSWORD` (unik, minimal 8 karakter). Untuk QRIS otomatis, atur `MIDTRANS_SERVER_KEY`, `MIDTRANS_ENV=production`, dan `MIDTRANS_API_BASE_URL=https://api.midtrans.com` setelah pengujian sandbox berhasil.
 5. Deploy, lalu buka URL publik yang disediakan Render. Website utama ada di `/` dan panel admin di `/admin`.
 
 Aplikasi sudah mendukung `DATA_DIR` agar file SQLite dan sesi dapat disimpan di persistent disk. Jangan gunakan hosting statis saja karena aplikasi memerlukan server Node.js.
 
 ### Deploy Render gratis (tanpa disk persisten)
 
-File `render.yaml` menyediakan konfigurasi Render gratis. Buat Blueprint dari repositori ini di Render dan isi `ADMIN_USERNAME` serta `ADMIN_PASSWORD` sebagai environment variable rahasia di Render (username bebas; password minimal 12 karakter). `SESSION_SECRET` dibuat otomatis oleh Render.
+File `render.yaml` menyediakan konfigurasi Render gratis. Buat Blueprint dari repositori ini di Render dan isi `ADMIN_USERNAME` serta `ADMIN_PASSWORD` sebagai environment variable rahasia di Render (username bebas; password minimal 8 karakter). `SESSION_SECRET` dibuat otomatis oleh Render.
 
 Setelah deploy selesai, gunakan URL layanan Render:
 - Website: `https://<nama-layanan>.onrender.com/`

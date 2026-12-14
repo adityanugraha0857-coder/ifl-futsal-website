@@ -616,7 +616,7 @@ const adminCount = db.prepare('SELECT COUNT(*) AS n FROM admins').get().n;
 if (adminCount === 0) {
   const username = process.env.ADMIN_USERNAME;
   const password = process.env.ADMIN_PASSWORD;
-  if (username && password && password.length >= 12) {
+  if (username && password && password.length >= 8) {
     db.prepare('INSERT INTO admins(username,password_hash) VALUES (?,?)')
       .run(username, bcrypt.hashSync(password, 12));
     console.log(`Akun admin awal dibuat untuk username "${username}". Ganti password setelah login pertama.`);
@@ -1769,8 +1769,8 @@ app.post('/api/voting/register', loginLimiter, (req, res, next) => {
   const password = String(req.body?.password ?? '');
   const digits = whatsapp.replace(/\D/g, '');
   if (name.length < 2 || !validEmail(email) || digits.length < 8 || digits.length > 15 ||
-      password.length < 12 || password.length > 200) {
-    return apiError(res, 'Isi nama (minimal 2 karakter), email valid, WhatsApp aktif, dan password 12–200 karakter.');
+      password.length < 8 || password.length > 200) {
+    return apiError(res, 'Isi nama (minimal 2 karakter), email valid, WhatsApp aktif, dan password 8–200 karakter.');
   }
   try {
     const result = db.prepare(`INSERT INTO voter_accounts(name,email,whatsapp,password_hash)
@@ -1836,7 +1836,7 @@ app.post('/api/voting/reset-password', passwordResetLimiter, (req, res) => {
   const token = String(req.body?.token || '');
   const password = String(req.body?.password || '');
   if (!/^[a-f0-9]{64}$/.test(token)) return apiError(res, 'Link reset password tidak valid atau sudah kedaluwarsa.', 400);
-  if (password.length < 12 || password.length > 200) return apiError(res, 'Password baru harus terdiri dari 12–200 karakter.');
+  if (password.length < 8 || password.length > 200) return apiError(res, 'Password baru harus terdiri dari 8–200 karakter.');
   const tokenHash = createHash('sha256').update(token).digest('hex');
   const now = Date.now();
   const updatePassword = db.transaction(() => {
@@ -2509,8 +2509,8 @@ app.put('/api/team/username', requireTeam, (req, res) => {
 app.post('/api/team/change-password', requireTeam, (req, res, next) => {
   const currentPassword = String(req.body?.current_password ?? '');
   const newPassword = String(req.body?.new_password ?? '');
-  if (newPassword.length < 12 || newPassword.length > 200) {
-    return apiError(res, 'Password baru harus 12–200 karakter.');
+  if (newPassword.length < 8 || newPassword.length > 200) {
+    return apiError(res, 'Password baru harus 8–200 karakter.');
   }
   const team = db.prepare('SELECT password_hash,auth_version FROM team_accounts WHERE id=?')
     .get(req.session.teamAccountId);
@@ -2801,8 +2801,8 @@ app.post('/api/admin/teams', requireAdmin, (req, res) => {
   if (!validTeamUsername(username)) {
     return apiError(res, 'Username harus 3–254 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, @, +, atau -.');
   }
-  if (password.length < 12 || password.length > 200) {
-    return apiError(res, 'Password awal harus terdiri dari 12–200 karakter.');
+  if (password.length < 8 || password.length > 200) {
+    return apiError(res, 'Password awal harus terdiri dari 8–200 karakter.');
   }
   try {
     const result = db.prepare(`INSERT INTO team_accounts(username,password_hash,team_name)
@@ -2822,8 +2822,8 @@ app.post('/api/admin/teams/:id/reset-password', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const password = String(req.body?.password ?? '');
   if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID akun tidak valid.');
-  if (password.length < 12 || password.length > 200) {
-    return apiError(res, 'Password baru harus terdiri dari 12–200 karakter.');
+  if (password.length < 8 || password.length > 200) {
+    return apiError(res, 'Password baru harus terdiri dari 8–200 karakter.');
   }
   const result = db.transaction(() => {
     const update = db.prepare(`UPDATE team_accounts
@@ -4627,7 +4627,7 @@ app.put('/api/admin/settings', requireAdmin, (req, res) => {
 app.post('/api/admin/change-password', requireAdmin, (req, res) => {
   const current = String(req.body.current_password ?? '');
   const next = String(req.body.new_password ?? '');
-  if (next.length < 12 || next.length > 200) return apiError(res, 'Password baru harus 12–200 karakter.');
+  if (next.length < 8 || next.length > 200) return apiError(res, 'Password baru harus 8–200 karakter.');
   const admin = db.prepare('SELECT * FROM admins WHERE id=?').get(req.session.adminId);
   if (!admin || !bcrypt.compareSync(current, admin.password_hash)) return apiError(res, 'Password saat ini salah.', 401);
   db.prepare('UPDATE admins SET password_hash=? WHERE id=?').run(bcrypt.hashSync(next, 12), admin.id);

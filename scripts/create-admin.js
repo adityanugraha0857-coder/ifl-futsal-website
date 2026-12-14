@@ -14,8 +14,8 @@ const ask = q => new Promise(resolve => rl.question(q, resolve));
 (async () => {
   try {
     const username = (process.env.ADMIN_USERNAME || await ask('Username admin: ')).trim();
-    const password = process.env.ADMIN_PASSWORD || await ask('Password admin (minimal 12 karakter): ');
-    if (!username || password.length < 12) throw new Error('Username wajib diisi dan password minimal 12 karakter.');
+    const password = process.env.ADMIN_PASSWORD || await ask('Password admin (minimal 8 karakter): ');
+    if (!username || password.length < 8) throw new Error('Username wajib diisi dan password minimal 8 karakter.');
     const hash = bcrypt.hashSync(password, 12);
     db.prepare(`INSERT INTO admins(username,password_hash) VALUES(?,?) ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash`).run(username, hash);
     console.log(`Admin "${username}" berhasil disiapkan.`);

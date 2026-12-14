@@ -345,7 +345,7 @@
             <button class="mini-btn" type="submit">SIMPAN USERNAME</button>
           </form>
           <form class="admin-account-form" data-team-reset-form data-team-id="${team.id}">
-            <div class="form-field"><label>RESET PASSWORD</label><input name="password" type="password" required minlength="12" maxlength="200" autocomplete="new-password" placeholder="Password baru (min. 12 karakter)"></div>
+            <div class="form-field"><label>RESET PASSWORD</label><input name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password" placeholder="Password baru (min. 8 karakter)"></div>
             <button class="mini-btn delete" type="submit">RESET PASSWORD</button>
           </form>
         </div>

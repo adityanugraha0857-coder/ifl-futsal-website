@@ -217,16 +217,21 @@ test('team accounts manage a private roster and publish their team profile', asy
       body: JSON.stringify({ username: 'admin-managed' })
     }, adminLogin.cookie);
     assert.equal(adminUsernameUpdate.response.status, 200);
+    const shortAdminPasswordReset = await request(`/api/admin/teams/${resetAccount.payload.team.id}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ password: '1234567' })
+    }, adminLogin.cookie);
+    assert.equal(shortAdminPasswordReset.response.status, 400);
     const adminPasswordReset = await request(`/api/admin/teams/${resetAccount.payload.team.id}/reset-password`, {
       method: 'POST',
-      body: JSON.stringify({ password: 'account-reset-password-123' })
+      body: JSON.stringify({ password: '12345678' })
     }, adminLogin.cookie);
     assert.equal(adminPasswordReset.response.status, 200);
     assert.equal(Object.prototype.hasOwnProperty.call(adminPasswordReset.payload, 'password'), false);
     assert.equal((await request('/api/team/me', {}, resetAccountLogin.cookie)).response.status, 401);
     assert.equal((await request('/api/team/login', {
       method: 'POST',
-      body: JSON.stringify({ username: 'admin-managed', password: 'account-reset-password-123' })
+      body: JSON.stringify({ username: 'admin-managed', password: '12345678' })
     })).response.status, 200);
 
     const addPlayer = await request('/api/team/players', {
