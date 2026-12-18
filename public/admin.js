@@ -4,7 +4,7 @@
   const $$ = s => [...document.querySelectorAll(s)];
   const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtDate = v => { if(!v) return '—'; const d=new Date(`${v}T00:00:00`); return Number.isNaN(d.getTime())?v:new Intl.DateTimeFormat('id-ID',{day:'2-digit',month:'short',year:'numeric'}).format(d); };
-  const state = { events: [], matches: [], sponsors: [], team_players: [], teams: [], teamSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '' };
+  const state = { events: [], matches: [], sponsors: [], team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '' };
   const matchFilters = { event: 'all', category: 'all', date: 'all' };
   const logoPreviewUrls = { home: '', away: '' };
   let eventCategoryBirthYearMinimums = {};
@@ -352,10 +352,7 @@
     const teams=Array.isArray(state.teams)?state.teams:[];
     const query=String(state.teamSearch||'').trim().toLocaleLowerCase('id-ID');
     const normalize=value=>String(value||'').toLocaleLowerCase('id-ID');
-    const matchesTeam=team=>!query
-      || normalize(team.team_name).includes(query)
-      || (team.players||[]).some(player=>normalize(player.name).includes(query))
-      || (team.staff||[]).some(member=>normalize(member.name).includes(query));
+    const matchesTeam=team=>!query||normalize(team.team_name).includes(query);
     const filteredTeams=teams.filter(matchesTeam);
     $('#adminTeamGrid').innerHTML=filteredTeams.length?filteredTeams.map(team=>{
       const unverified=(team.players||[]).filter(player=>!Number(player.verified)).length;
@@ -369,7 +366,7 @@
         <span class="admin-team-open">BUKA <b>↗</b></span>
       </button>`;
     }).join(''):(teams.length
-      ?'<p class="password-hint admin-team-search-empty">Tim atau pemain tidak ditemukan.</p>'
+      ?'<p class="password-hint admin-team-search-empty">Nama tim tidak ditemukan.</p>'
       :'<p class="password-hint">Belum ada tim yang memiliki akun.</p>');
     renderSelectedTeam();
   }
@@ -436,11 +433,10 @@
       : '<span class="admin-team-logo-empty">TIM</span>';
     const teamType = team.team_type === 'Klub' ? 'Club' : team.team_type === 'Sekolah' ? 'Student' : (team.team_type || 'Club');
     $('#adminTeamDetailHeading').innerHTML=`<span class="admin-team-detail-logo">${logo}</span><div><p class="eyebrow">${escapeHtml(teamType)} · ACCOUNT TIM</p><h2>${escapeHtml(team.team_name)}</h2><small>Username ${escapeHtml(team.username)}</small></div>`;
-    const query=String(state.teamSearch||'').trim().toLocaleLowerCase('id-ID');
+    const query=String(state.playerSearch||'').trim().toLocaleLowerCase('id-ID');
     const normalize=value=>String(value||'').toLocaleLowerCase('id-ID');
-    const teamNameMatches=!query||normalize(team.team_name).includes(query);
-    const players=teamNameMatches?team.players:team.players.filter(player=>normalize(player.name).includes(query));
-    const staff=teamNameMatches?team.staff:team.staff.filter(member=>normalize(member.name).includes(query));
+    const players=!query?team.players:team.players.filter(player=>normalize(player.name).includes(query));
+    const staff=team.staff;
     $('#adminTeamPlayerList').innerHTML=players.length?players.map(player=>{
       const verified=Boolean(Number(player.verified));
       const photo=player.photo_name
@@ -452,7 +448,7 @@
         <b class="team-verification-badge${verified?' is-verified':''}">${verified?'TERVERIFIKASI':'BELUM VERIF'}</b>
         <div class="admin-roster-actions"><button class="mini-btn" type="button" data-verify-player="${player.id}" data-next-verification="${!verified}">${verified?'BATAL VERIF':'VERIFIKASI'}</button><button class="mini-btn" type="button" data-edit-team-player="${player.id}">EDIT</button><button class="mini-btn delete" type="button" data-delete-team-player="${player.id}" data-member-name="${escapeHtml(player.name)}">HAPUS</button></div>
       </article>`;
-    }).join(''):(query&&!teamNameMatches
+    }).join(''):(query
       ?'<p class="password-hint">Pemain tidak ditemukan pada tim ini.</p>'
       :'<p class="password-hint">Tim ini belum memiliki pemain.</p>');
     $('#adminTeamStaffList').innerHTML=staff.length?staff.map(member=>`
@@ -1114,28 +1110,35 @@
       catch(err){alert(err.message);}
     }
   });
-  $('#adminTeamPlayerSearch').addEventListener('input',event=>{
+  $('#adminTeamSearch').addEventListener('input',event=>{
     state.teamSearch=event.target.value;
     const query=String(state.teamSearch||'').trim().toLocaleLowerCase('id-ID');
     if(query){
       const normalize=value=>String(value||'').toLocaleLowerCase('id-ID');
-      const currentVisible=(state.teams||[]).some(team=>team.id===state.selectedTeamId&&(
-        normalize(team.team_name).includes(query)
-        || (team.players||[]).some(player=>normalize(player.name).includes(query))
-        || (team.staff||[]).some(member=>normalize(member.name).includes(query))));
+      const currentVisible=(state.teams||[]).some(team=>team.id===state.selectedTeamId&&normalize(team.team_name).includes(query));
       if(!currentVisible) state.selectedTeamId=null;
+    } else if(state.selectedTeamId && !(state.teams||[]).some(team=>team.id===state.selectedTeamId)){
+      state.selectedTeamId=null;
     }
     renderTeamPlayers();
+  });
+  $('#adminTeamPlayerSearch').addEventListener('input',event=>{
+    state.playerSearch=event.target.value;
+    renderSelectedTeam();
   });
   $('#adminTeamGrid').addEventListener('click',event=>{
     const card=event.target.closest('[data-open-team]');
     if(!card) return;
     state.selectedTeamId=Number(card.dataset.openTeam);
+    state.playerSearch='';
+    $('#adminTeamPlayerSearch').value='';
     renderSelectedTeam();
     $('#adminTeamDetail').scrollIntoView({behavior:'smooth',block:'start'});
   });
   $('#closeAdminTeamDetail').addEventListener('click',()=>{
     state.selectedTeamId=null;
+    state.playerSearch='';
+    $('#adminTeamPlayerSearch').value='';
     renderSelectedTeam();
   });
   $('#adminTeamDetail').addEventListener('click',async event=>{
