@@ -110,7 +110,7 @@
             <div class="form-field"><label for="eventCategory">KATEGORI</label><select id="eventCategory"><option>Turnamen</option><option>Friendly Match</option><option>Akademi</option><option>Expo</option><option>Seminar</option><option>Komunitas</option></select></div>
             <div class="form-field"><label for="eventStatus">STATUS</label><select id="eventStatus"><option>Akan Datang</option><option>Pendaftaran Dibuka</option><option>Berlangsung</option><option>Selesai</option></select></div>
             <div class="form-field full"><label for="eventCategories">KATEGORI PERTANDINGAN / DIVISI</label><textarea id="eventCategories" maxlength="1000" placeholder="Contoh: U-12, U-15, U-17, Umum (pisahkan dengan koma atau baris baru)"></textarea><small class="password-hint">Buat maksimal 20 kategori untuk event ini. Pertandingan dapat dimasukkan ke salah satu kategori.</small></div>
-            <div class="form-field full"><label>BATAS TAHUN LAHIR MINIMAL</label><div id="eventCategoryBirthYearRules" class="event-birth-year-rules" aria-live="polite"></div><small class="password-hint">Opsional per kategori. Pemain harus lahir pada atau setelah tahun yang ditentukan.</small></div>
+            <div class="form-field full"><label>BATAS TAHUN LAHIR PER KATEGORI</label><div id="eventCategoryBirthYearRules" class="event-birth-year-rules" aria-live="polite"></div><small class="password-hint">Opsional. Isi minimal, maksimal, atau keduanya (contoh rentang 2018–2019).</small></div>
             <div class="form-field"><label for="eventMaxPlayers">MAKS. PEMAIN PER TIM (EVENT INI) *</label><input id="eventMaxPlayers" type="number" min="1" max="30" step="1" value="30" required><small class="password-hint">Berlaku untuk setiap tim pada event ini. Maksimal 30 pemain.</small></div>
             <div class="form-field"><label for="eventStart">TANGGAL MULAI *</label><input id="eventStart" type="date" required></div>
             <div class="form-field"><label for="eventEnd">TANGGAL SELESAI</label><input id="eventEnd" type="date"></div>
@@ -119,6 +119,21 @@
           </div><button class="admin-btn" type="submit">SIMPAN EVENT ↗</button> <button class="admin-btn secondary" id="cancelEventEdit" type="button" hidden>BATAL EDIT</button><p class="form-message" id="eventMessage" role="status"></p>
         </form></div>
         <div class="admin-card"><h2>Daftar event</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>EVENT</th><th>TANGGAL</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody id="eventsTable"></tbody></table></div><p class="form-message" id="eventExportMessage" role="status"></p><small class="password-hint">Unduh daftar nama pemain untuk disalin ke DSP Futsal. Setiap file berisi satu event, dengan sheet per kategori dan nama dikelompokkan per tim.</small></div>
+        <div class="admin-card">
+          <h2>Daftar tim ke turnamen (oleh admin)</h2>
+          <p class="password-hint">Admin dapat memilih pemain walaupun status verifikasinya belum disetujui. Batas tahun lahir kategori tetap berlaku.</p>
+          <form id="adminEventTeamRegistrationForm">
+            <div class="admin-form-grid">
+              <div class="form-field"><label for="adminRegistrationEvent">EVENT *</label><select id="adminRegistrationEvent" required></select></div>
+              <div class="form-field"><label for="adminRegistrationCategory">KATEGORI *</label><select id="adminRegistrationCategory" required></select></div>
+              <div class="form-field full"><label for="adminRegistrationTeam">TIM *</label><select id="adminRegistrationTeam" required></select></div>
+              <div class="form-field full"><label>PEMAIN</label><div id="adminRegistrationPlayers" class="admin-registration-member-list"></div></div>
+              <div class="form-field full"><label>PELATIH / OFICIAL</label><div id="adminRegistrationStaff" class="admin-registration-member-list"></div></div>
+            </div>
+            <button class="admin-btn" type="submit">DAFTARKAN TIM ↗</button>
+            <p class="form-message" id="adminEventTeamRegistrationMessage" role="status"></p>
+          </form>
+        </div>
         <div class="admin-card">
           <h2>Persetujuan pendaftaran tim <span id="teamEventRegistrationQueueCount" class="password-hint"></span></h2>
           <p class="password-hint">Pendaftaran dari akun tim belum masuk ke daftar peserta sampai admin menyetujuinya. Periksa kategori dan roster sebelum menyetujui.</p>

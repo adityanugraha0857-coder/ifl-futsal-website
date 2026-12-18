@@ -101,12 +101,17 @@
   function selectedTeamEvent() {
     return state.openEvents.find(event => String(event.id) === $('#teamRegistrationEvent').value);
   }
-  function registrationMinimumBirthYear(event, category) {
+  function registrationBirthYearRule(event, category) {
     if (!event || !category) return null;
     const rules = event.category_birth_year_minimums || {};
     const key = Object.keys(rules).find(name => name.toLocaleLowerCase('id-ID') === category.toLocaleLowerCase('id-ID'));
-    const year = key ? Number(rules[key]) : null;
-    return Number.isInteger(year) ? year : null;
+    if (!key) return null;
+    const rawRule = rules[key];
+    if (Number.isInteger(Number(rawRule)) && typeof rawRule !== 'object') return { min:Number(rawRule),max:null };
+    if (!rawRule || typeof rawRule !== 'object') return null;
+    const min=Number.isInteger(rawRule.min)?rawRule.min:null;
+    const max=Number.isInteger(rawRule.max)?rawRule.max:null;
+    return min !== null || max !== null ? {min,max} : null;
   }
   function updateRegistrationEventDetails(event) {
     const details = $('#teamRegistrationEventDetails');
@@ -175,24 +180,30 @@
   function renderRegistrationChoices() {
     const event = selectedTeamEvent();
     const category = $('#teamRegistrationCategory').value;
-    const minBirthYear = registrationMinimumBirthYear(event, category);
+    const birthYearRule = registrationBirthYearRule(event, category);
     const canChooseMembers = Boolean(event && category);
     updateRegistrationEventDetails(event);
-    $('#teamRegistrationYearRule').textContent = minBirthYear
-      ? `Syarat kategori: pemain harus lahir pada atau setelah tahun ${minBirthYear}. Pemain yang tidak memenuhi syarat tidak bisa dipilih.`
+    $('#teamRegistrationYearRule').textContent = birthYearRule
+      ? birthYearRule.min !== null && birthYearRule.max !== null
+        ? `Syarat kategori: tahun lahir pemain harus antara ${birthYearRule.min}–${birthYearRule.max}. Pemain di luar rentang tidak bisa dipilih.`
+        : birthYearRule.min !== null
+          ? `Syarat kategori: pemain harus lahir pada atau setelah tahun ${birthYearRule.min}. Pemain yang tidak memenuhi syarat tidak bisa dipilih.`
+          : `Syarat kategori: pemain harus lahir pada atau sebelum tahun ${birthYearRule.max}. Pemain yang tidak memenuhi syarat tidak bisa dipilih.`
       : category ? 'Kategori ini tidak memiliki batas tahun lahir khusus.'
         : 'Pilih turnamen dan kategori terlebih dahulu untuk memilih roster.';
     const players = state.team?.players || [];
     $('#teamRegistrationPlayers').innerHTML = players.length ? players.map(player => {
       const birthYear = /^(\d{4})-\d{2}-\d{2}$/.exec(player.birth_date || '')?.[1];
-      const meetsBirthYearRule = minBirthYear === null || (birthYear && Number(birthYear) >= minBirthYear);
+      const meetsBirthYearRule = !birthYearRule || (birthYear &&
+        (birthYearRule.min === null || Number(birthYear) >= birthYearRule.min) &&
+        (birthYearRule.max === null || Number(birthYear) <= birthYearRule.max));
       const verified = Number(player.verified) === 1;
       const eligible = canChooseMembers && verified && meetsBirthYearRule;
       const birthLabel = birthYear ? `Lahir ${birthYear}` : 'Tanggal lahir belum lengkap';
       const eligibilityLabel = !canChooseMembers
         ? `${birthLabel} · Pilih kategori terlebih dahulu`
         : !verified ? `${birthLabel} · Belum terverifikasi admin`
-        : meetsBirthYearRule ? birthLabel : `${birthLabel} · Tidak memenuhi syarat (minimal ${minBirthYear})`;
+        : meetsBirthYearRule ? birthLabel : `${birthLabel} · Tidak memenuhi batas tahun lahir`;
       return `<label class="team-registration-choice${eligible ? '' : ' is-ineligible'}" data-registration-choice>
         <input type="checkbox" data-registration-player value="${player.id}"${eligible ? '' : ' disabled'}>
         <span><strong>#${escapeHtml(player.number)} · ${escapeHtml(player.name)}</strong><small>${escapeHtml(player.position || 'Pemain')} · ${escapeHtml(eligibilityLabel)}</small></span>

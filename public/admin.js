@@ -150,7 +150,45 @@
       api('/api/admin/voting')
     ]);
     Object.assign(state,data,{team_players:teamPlayers,teams:teams.teams||[],voting});
-    renderTables(); renderSponsors(); renderTeamPlayers(); renderTeamAccounts(); renderVoting(); fillSettings(); fillEventOptions();
+    renderTables(); renderSponsors(); renderTeamPlayers(); renderTeamAccounts(); renderVoting(); fillSettings(); fillEventOptions(); fillAdminEventTeamRegistrationOptions();
+  }
+  function fillAdminEventTeamRegistrationOptions() {
+    $('#adminRegistrationEvent').innerHTML='<option value="">Pilih event</option>'+state.events.map(event =>
+      `<option value="${event.id}">${escapeHtml(event.title)}</option>`).join('');
+    $('#adminRegistrationTeam').innerHTML='<option value="">Pilih tim</option>'+ (state.teams||[]).map(team =>
+      `<option value="${team.id}">${escapeHtml(team.team_name)}</option>`).join('');
+    fillAdminRegistrationCategories();
+    renderAdminRegistrationMembers();
+  }
+  function fillAdminRegistrationCategories() {
+    const event=(state.events||[]).find(item=>item.id===Number($('#adminRegistrationEvent').value));
+    $('#adminRegistrationCategory').innerHTML=(event?.categories||[]).map(category =>
+      `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('');
+    $('#adminRegistrationCategory').disabled=!(event?.categories||[]).length;
+  }
+  function birthYearRuleForAdminRegistration(category) {
+    const event=(state.events||[]).find(item=>item.id===Number($('#adminRegistrationEvent').value));
+    const rules=event?.category_birth_year_minimums||{};
+    const key=Object.keys(rules).find(name=>name.toLocaleLowerCase('id-ID')===category.toLocaleLowerCase('id-ID'));
+    if(!key) return null;
+    const raw=rules[key];
+    if(typeof raw==='number') return {min:raw,max:null};
+    if(!raw||typeof raw!=='object') return null;
+    return {min:Number.isInteger(raw.min)?raw.min:null,max:Number.isInteger(raw.max)?raw.max:null};
+  }
+  function renderAdminRegistrationMembers() {
+    const team=(state.teams||[]).find(item=>item.id===Number($('#adminRegistrationTeam').value));
+    const category=$('#adminRegistrationCategory').value;
+    const rule=birthYearRuleForAdminRegistration(category);
+    const players=team?.players||[];
+    $('#adminRegistrationPlayers').innerHTML=players.length?players.map(player=>{
+      const birthYear=/^(\d{4})-\d{2}-\d{2}$/.exec(player.birth_date||'')?.[1];
+      const eligible=!rule||(birthYear&&(rule.min===null||Number(birthYear)>=rule.min)&&(rule.max===null||Number(birthYear)<=rule.max));
+      const verification=Number(player.verified)===1?'Terverifikasi':'Belum terverifikasi';
+      return `<label class="admin-registration-member"><input type="checkbox" value="${player.id}" data-admin-registration-player><span><strong>${escapeHtml(player.name)}</strong><small>${birthYear?`Lahir ${birthYear}`:'Tanggal lahir belum lengkap'} · ${verification}${eligible?'':` · Di luar batas${rule.min!==null&&rule.max!==null?` ${rule.min}-${rule.max}`:''}`}</small></span></label>`;
+    }).join(''):'<p class="password-hint">Pilih tim yang memiliki pemain.</p>';
+    const staff=team?.staff||[];
+    $('#adminRegistrationStaff').innerHTML=staff.length?staff.map(member=>`<label class="admin-registration-member"><input type="checkbox" value="${member.id}" data-admin-registration-staff><span><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(member.role||member.position||'Pelatih/ofisial')}</small></span></label>`).join(''):'<p class="password-hint">Pilih tim yang memiliki pelatih/ofisial.</p>';
   }
   function renderVoting() {
     const voting=state.voting||{};
@@ -528,9 +566,14 @@
   }
   function readCategoryBirthYearMinimums() {
     const rules={...eventCategoryBirthYearMinimums};
-    $('#eventCategoryBirthYearRules').querySelectorAll('[data-category-birth-year]').forEach(input=>{
-      if(input.value) rules[input.dataset.categoryBirthYear]=input.value;
-      else delete rules[input.dataset.categoryBirthYear];
+    $('#eventCategoryBirthYearRules').querySelectorAll('[data-category-birth-year-rule]').forEach(rule=>{
+      const category=rule.dataset.categoryBirthYearRule;
+      const min=rule.querySelector('[data-category-birth-year-min]')?.value;
+      const max=rule.querySelector('[data-category-birth-year-max]')?.value;
+      if(min && max) rules[category]={min:Number(min),max:Number(max)};
+      else if(min) rules[category]=Number(min);
+      else if(max) rules[category]={min:null,max:Number(max)};
+      else delete rules[category];
     });
     return rules;
   }
@@ -541,18 +584,30 @@
     const currentYear=new Date().getFullYear();
     $('#eventCategoryBirthYearRules').innerHTML=categories.length?categories.map((category,index)=>{
       const ruleKey=Object.keys(existingRules).find(name=>name.toLocaleLowerCase('id-ID')===category.toLocaleLowerCase('id-ID'));
-      const value=ruleKey?existingRules[ruleKey]:'';
-      if(value) eventCategoryBirthYearMinimums[category]=value;
+      const rawRule=ruleKey?existingRules[ruleKey]:null;
+      const rule=typeof rawRule==='object'&&rawRule!==null?rawRule:{min:rawRule||null,max:null};
+      const min=rule.min||rule.minimum||'';
+      const max=rule.max||rule.maximum||'';
+      if(min||max) eventCategoryBirthYearMinimums[category]=typeof rawRule==='object'&&rawRule!==null?rawRule:(min||null);
       return `<div class="event-birth-year-rule">
-        <label for="eventBirthYearMinimum${index}">${escapeHtml(category)} · LAHIR MINIMAL TAHUN</label>
-        <input id="eventBirthYearMinimum${index}" data-category-birth-year="${escapeHtml(category)}" type="number" min="1900" max="${currentYear}" step="1" value="${escapeHtml(value)}" placeholder="Tanpa batas">
+        <label>${escapeHtml(category)} · BATAS TAHUN LAHIR</label>
+        <div data-category-birth-year-rule="${escapeHtml(category)}">
+          <input id="eventBirthYearMinimum${index}" data-category-birth-year-min type="number" min="1900" max="${currentYear}" step="1" value="${escapeHtml(min)}" placeholder="Minimal">
+          <input id="eventBirthYearMaximum${index}" data-category-birth-year-max type="number" min="1900" max="${currentYear}" step="1" value="${escapeHtml(max)}" placeholder="Maksimal">
+        </div>
       </div>`;
     }).join(''):'<p class="event-birth-year-empty">Tambahkan kategori di atas untuk mengatur batas tahun lahir.</p>';
   }
   function collectCategoryBirthYearMinimums() {
-    return Object.fromEntries([...$('#eventCategoryBirthYearRules').querySelectorAll('[data-category-birth-year]')]
-      .filter(input=>input.value)
-      .map(input=>[input.dataset.categoryBirthYear,Number(input.value)]));
+    const rules={};
+    $('#eventCategoryBirthYearRules').querySelectorAll('[data-category-birth-year-rule]').forEach(rule=>{
+      const min=rule.querySelector('[data-category-birth-year-min]')?.value;
+      const max=rule.querySelector('[data-category-birth-year-max]')?.value;
+      if(min && max) rules[rule.dataset.categoryBirthYearRule]={min:Number(min),max:Number(max)};
+      else if(min) rules[rule.dataset.categoryBirthYearRule]=Number(min);
+      else if(max) rules[rule.dataset.categoryBirthYearRule]={min:null,max:Number(max)};
+    });
+    return rules;
   }
   function resetEventForm() {
     $('#eventForm').reset(); $('#eventId').value=''; eventCategoryBirthYearMinimums={}; renderCategoryBirthYearRules(); $('#eventFormTitle').textContent='Tambah event baru'; $('#cancelEventEdit').hidden=true; msg('#eventMessage','');
@@ -986,6 +1041,33 @@
     if(del && confirm('Hapus event ini? Pertandingan yang terkait tetap ada, tetapi hubungan event akan dilepas.')) {
       try { await api(`/api/admin/events/${del.dataset.deleteEvent}`,{method:'DELETE'}); await refreshData(); }
       catch(err){alert(err.message);}
+    }
+  });
+  $('#adminRegistrationEvent').addEventListener('change',()=>{
+    fillAdminRegistrationCategories();
+    renderAdminRegistrationMembers();
+  });
+  $('#adminRegistrationCategory').addEventListener('change',renderAdminRegistrationMembers);
+  $('#adminRegistrationTeam').addEventListener('change',renderAdminRegistrationMembers);
+  $('#adminEventTeamRegistrationForm').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const playerIds=[...$('#adminRegistrationPlayers').querySelectorAll('[data-admin-registration-player]:checked')].map(input=>Number(input.value));
+    const staffIds=[...$('#adminRegistrationStaff').querySelectorAll('[data-admin-registration-staff]:checked')].map(input=>Number(input.value));
+    try {
+      await api('/api/admin/event-team-registrations',{
+        method:'POST',
+        body:json({
+          event_id:Number($('#adminRegistrationEvent').value),
+          event_category:$('#adminRegistrationCategory').value,
+          team_account_id:Number($('#adminRegistrationTeam').value),
+          player_ids:playerIds,
+          staff_ids:staffIds
+        })
+      });
+      await refreshData();
+      msg('#adminEventTeamRegistrationMessage','Tim berhasil didaftarkan dan langsung masuk ke daftar peserta event.');
+    } catch(error) {
+      msg('#adminEventTeamRegistrationMessage',error.message,true);
     }
   });
   $('#teamEventRegistrationCards').addEventListener('click',async event=>{

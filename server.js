@@ -907,6 +907,13 @@ function parseCategoryBirthYearMinimums(value) {
     return {};
   }
 }
+function categoryBirthYearBounds(rawRule) {
+  if (Number.isInteger(rawRule)) return { min: rawRule, max: null };
+  if (!rawRule || typeof rawRule !== 'object' || Array.isArray(rawRule)) return { min: null, max: null };
+  const min = Number.isInteger(rawRule.min) ? rawRule.min : null;
+  const max = Number.isInteger(rawRule.max) ? rawRule.max : null;
+  return { min, max };
+}
 function cleanCategoryBirthYearMinimums(categories, value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const rules = {};
@@ -914,9 +921,23 @@ function cleanCategoryBirthYearMinimums(categories, value) {
     const category = categories.find(item => item.toLocaleLowerCase('id-ID') === name.toLocaleLowerCase('id-ID'));
     if (!category) return null;
     if (rawYear === '' || rawYear === null || rawYear === undefined) continue;
-    const year = Number(rawYear);
-    if (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear()) return null;
-    rules[category] = year;
+    if (typeof rawYear === 'number' || typeof rawYear === 'string') {
+      if (rawYear === '') continue;
+      const year = Number(rawYear);
+      if (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear()) return null;
+      rules[category] = year;
+      continue;
+    }
+    if (typeof rawYear !== 'object' || Array.isArray(rawYear)) return null;
+    const minRaw = rawYear.min;
+    const maxRaw = rawYear.max;
+    const min = minRaw === '' || minRaw == null ? null : Number(minRaw);
+    const max = maxRaw === '' || maxRaw == null ? null : Number(maxRaw);
+    if ((min !== null && (!Number.isInteger(min) || min < 1900 || min > new Date().getFullYear())) ||
+      (max !== null && (!Number.isInteger(max) || max < 1900 || max > new Date().getFullYear())) ||
+      (min !== null && max !== null && min > max)) return null;
+    if (min === null && max === null) continue;
+    rules[category] = max === null ? min : { min, max };
   }
   return rules;
 }
@@ -2304,6 +2325,129 @@ app.get('/api/team/open-events', requireTeam, (req, res) => {
     registrations: (registrationsByEvent.get(event.id) || []).map(entry => entry.status)
   })));
 });
+
+app.post('/api/admin/event-team-registrations', requireAdmin, (req, res, next) => {
+  const body = req.body || {};
+  const eventId = Number(body.event_id);
+  const teamId = Number(body.team_account_id);
+  const category = cleanText(body.event_category, 40);
+  const playerIds = [...new Set((Array.isArray(body.player_ids) ? body.player_ids : []).map(Number).filter(Number.isInteger))];
+  const staffIds = [...new Set((Array.isArray(body.staff_ids) ? body.staff_ids : []).map(Number).filter(Number.isInteger))];
+  if (!Number.isInteger(eventId) || eventId < 1 || !Number.isInteger(teamId) || teamId < 1) {
+    return apiError(res, 'Event dan tim wajib dipilih.');
+  }
+
+  const event = db.prepare('SELECT * FROM events WHERE id=?').get(eventId);
+  if (!event) return apiError(res, 'Event tidak ditemukan.', 404);
+  const eventCategory = validEventCategory(eventId, category);
+  if (!eventCategory) return apiError(res, 'Kategori event tidak valid.');
+  const team = db.prepare('SELECT id,team_name,logo_name FROM team_accounts WHERE id=?').get(teamId);
+  if (!team) return apiError(res, 'Akun tim tidak ditemukan.', 404);
+  if (!team.logo_name) return apiError(res, 'Tim belum memiliki logo.');
+  if (!playerIds.length || playerIds.length > event.max_players_per_team) {
+    return apiError(res, `Pilih 1-${event.max_players_per_team} pemain untuk event ini.`);
+  }
+  if (!staffIds.length || staffIds.length > 2) {
+    return apiError(res, 'Pilih maksimal 2 pelatih/ofisial.');
+  }
+
+  const players = db.prepare(`SELECT id,player_name,jersey_number,position,birth_place,birth_date,photo_name
+    FROM team_account_players WHERE team_account_id=? AND id IN (${playerIds.map(() => '?').join(',')})`)
+    .all(teamId, ...playerIds);
+  if (players.length !== playerIds.length) return apiError(res, 'Ada pemain yang tidak ditemukan pada tim tersebut.');
+  const staff = db.prepare(`SELECT id,staff_name,role,position,photo_name
+    FROM team_account_staff WHERE team_account_id=? AND id IN (${staffIds.map(() => '?').join(',')})`)
+    .all(teamId, ...staffIds);
+  if (staff.length !== staffIds.length) return apiError(res, 'Ada pelatih/ofisial yang tidak ditemukan pada tim tersebut.');
+
+  const birthYearRule = categoryBirthYearBounds(
+    parseCategoryBirthYearMinimums(event.category_birth_year_minimums)[eventCategory]
+  );
+  const ineligiblePlayers = (birthYearRule.min !== null || birthYearRule.max !== null)
+    ? players.filter(player =>
+      !validBirthDate(player.birth_date) ||
+      (birthYearRule.min !== null && Number(player.birth_date.slice(0, 4)) < birthYearRule.min) ||
+      (birthYearRule.max !== null && Number(player.birth_date.slice(0, 4)) > birthYearRule.max)
+    )
+    : [];
+  if (ineligiblePlayers.length) {
+    const ruleLabel = birthYearRule.min !== null && birthYearRule.max !== null
+      ? `${birthYearRule.min}–${birthYearRule.max}`
+      : birthYearRule.min !== null ? `minimal ${birthYearRule.min}` : `maksimal ${birthYearRule.max}`;
+    return apiError(res, `Pemain berikut tidak memenuhi batas tahun lahir ${ruleLabel}: ${
+      ineligiblePlayers.map(player => player.player_name).join(', ')
+    }.`, 409);
+  }
+
+  const existingTeams = db.prepare('SELECT team_name FROM event_teams WHERE event_id=?').all(eventId);
+  const activeRegistrations = db.prepare(`SELECT team_name FROM participant_registrations
+    WHERE event_id=? AND status IN ('pending','approved')`).all(eventId);
+  if ([...existingTeams, ...activeRegistrations].some(entry =>
+    normalizeTeamName(entry.team_name) === normalizeTeamName(team.team_name)
+  )) return apiError(res, 'Nama tim tersebut sudah terdaftar pada turnamen ini.', 409);
+  if (db.prepare(`SELECT COUNT(*) AS count FROM event_teams WHERE event_id=?`).get(eventId).count >= 200) {
+    return apiError(res, 'Daftar peserta event sudah mencapai batas 200 tim.', 409);
+  }
+
+  try {
+    db.transaction(() => {
+      const registration = db.prepare(`INSERT INTO participant_registrations(
+        event_id,team_account_id,team_name,logo_name,event_category,roster_required,status,reviewed_at
+      ) VALUES(?,?,?,?,?,1,'approved',CURRENT_TIMESTAMP)`).run(
+        eventId, teamId, team.team_name, team.logo_name, eventCategory
+      );
+      const registrationId = Number(registration.lastInsertRowid);
+      const playersForReview = players.map(player => ({
+        team_account_player_id: player.id,
+        name: player.player_name,
+        number: player.jersey_number,
+        position: player.position,
+        birth_place: player.birth_place,
+        birth_date: player.birth_date,
+        birth_info: combinedBirthInfo('', player.birth_place, player.birth_date),
+        photo: player.photo_name
+      }));
+      const staffForReview = staff.map(member => ({
+        team_account_staff_id: member.id,
+        name: member.staff_name,
+        role: member.role,
+        position: member.position,
+        photo: member.photo_name
+      }));
+      db.prepare(`INSERT INTO participant_roster_intakes(registration_id,players_json,staff_json)
+        VALUES(?,?,?)`).run(registrationId, JSON.stringify(playersForReview), JSON.stringify(staffForReview));
+
+      const sortOrder = db.prepare('SELECT COALESCE(MAX(sort_order),-1)+1 AS next FROM event_teams WHERE event_id=?')
+        .get(eventId).next;
+      const teamResult = db.prepare(`INSERT INTO event_teams(
+        event_id,team_name,logo_name,event_category,sort_order,team_account_id
+      ) VALUES(?,?,?,?,?,?)`).run(eventId, team.team_name, team.logo_name, eventCategory, sortOrder, teamId);
+      const eventTeamId = Number(teamResult.lastInsertRowid);
+      const submission = db.prepare(`INSERT INTO team_roster_submissions(
+        event_team_id,status,reviewed_at
+      ) VALUES(?,'approved',CURRENT_TIMESTAMP)`).run(eventTeamId);
+      const submissionId = Number(submission.lastInsertRowid);
+      const addPlayer = db.prepare(`INSERT INTO team_roster_players(
+        submission_id,team_account_player_id,player_name,jersey_number,position,birth_info,photo_name,sort_order
+      ) VALUES(?,?,?,?,?,?,?,?)`);
+      playersForReview.forEach((player, index) => addPlayer.run(
+        submissionId, player.team_account_player_id, player.name, player.number, player.position,
+        player.birth_info, player.photo, index
+      ));
+      const addStaff = db.prepare(`INSERT INTO team_roster_staff(
+        submission_id,team_account_staff_id,staff_name,role,position,photo_name,sort_order
+      ) VALUES(?,?,?,?,?,?,?)`);
+      staffForReview.forEach((member, index) => addStaff.run(
+        submissionId, member.team_account_staff_id, member.name, member.role, member.position, member.photo, index
+      ));
+    })();
+    syncIflPassMembers();
+  } catch (error) {
+    return next(error);
+  }
+  res.status(201).json({ ok: true, status: 'approved' });
+});
+
 app.post('/api/team/event-registrations', requireTeam, (req, res) => {
   const teamId = Number(req.session.teamAccountId);
   const team = db.prepare('SELECT id,team_name,logo_name FROM team_accounts WHERE id=?').get(teamId);
@@ -2350,13 +2494,22 @@ app.post('/api/team/event-registrations', requireTeam, (req, res) => {
     .sort((first, second) => staffIds.indexOf(first.id) - staffIds.indexOf(second.id));
   if (staff.length !== staffIds.length) return apiError(res, 'Ada staf yang tidak ditemukan di profil tim.');
 
-  const minBirthYear = parseCategoryBirthYearMinimums(event.category_birth_year_minimums)[eventCategory];
-  if (Number.isInteger(minBirthYear)) {
+  const birthYearRule = categoryBirthYearBounds(
+    parseCategoryBirthYearMinimums(event.category_birth_year_minimums)[eventCategory]
+  );
+  if (birthYearRule.min !== null || birthYearRule.max !== null) {
+    const ruleLabel = birthYearRule.min !== null && birthYearRule.max !== null
+      ? `${birthYearRule.min}–${birthYearRule.max}`
+      : birthYearRule.min !== null
+        ? `minimal ${birthYearRule.min}`
+        : `maksimal ${birthYearRule.max}`;
     const ineligiblePlayers = players.filter(player =>
-      !validBirthDate(player.birth_date) || Number(player.birth_date.slice(0, 4)) < minBirthYear
+      !validBirthDate(player.birth_date) ||
+      (birthYearRule.min !== null && Number(player.birth_date.slice(0, 4)) < birthYearRule.min) ||
+      (birthYearRule.max !== null && Number(player.birth_date.slice(0, 4)) > birthYearRule.max)
     );
     if (ineligiblePlayers.length) {
-      return apiError(res, `Pemain berikut tidak memenuhi batas tahun lahir minimal ${minBirthYear}: ${
+      return apiError(res, `Pemain berikut tidak memenuhi batas tahun lahir ${ruleLabel}: ${
         ineligiblePlayers.map(player => player.player_name).join(', ')
       }.`, 409);
     }
@@ -3926,11 +4079,20 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
             unverifiedPlayers.map(player => player.name).filter(Boolean).join(', ') || 'Nama pemain tidak tersedia'
           }.`, 409);
         }
-        const minBirthYear = parseCategoryBirthYearMinimums(event.category_birth_year_minimums)[category];
-        if (Number.isInteger(minBirthYear) && rosterPlayers.some(player =>
-          !validBirthDate(player.birth_date) || Number(player.birth_date.slice(0, 4)) < minBirthYear
+        const birthYearRule = categoryBirthYearBounds(
+          parseCategoryBirthYearMinimums(event.category_birth_year_minimums)[category]
+        );
+        if ((birthYearRule.min !== null || birthYearRule.max !== null) && rosterPlayers.some(player =>
+          !validBirthDate(player.birth_date) ||
+          (birthYearRule.min !== null && Number(player.birth_date.slice(0, 4)) < birthYearRule.min) ||
+          (birthYearRule.max !== null && Number(player.birth_date.slice(0, 4)) > birthYearRule.max)
         )) {
-          return apiError(res, `Roster memiliki pemain yang tidak memenuhi batas tahun lahir minimal ${minBirthYear}.`, 409);
+          const ruleLabel = birthYearRule.min !== null && birthYearRule.max !== null
+            ? `${birthYearRule.min}–${birthYearRule.max}`
+            : birthYearRule.min !== null
+              ? `minimal ${birthYearRule.min}`
+              : `maksimal ${birthYearRule.max}`;
+          return apiError(res, `Roster memiliki pemain yang tidak memenuhi batas tahun lahir ${ruleLabel}.`, 409);
         }
       }
     }

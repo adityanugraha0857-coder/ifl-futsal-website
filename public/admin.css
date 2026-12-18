@@ -67,7 +67,12 @@
 .event-birth-year-rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
 .event-birth-year-rule{display:grid;gap:6px;padding:10px;border:1px solid #302c22;border-radius:8px;background:#10100e}
 .event-birth-year-rule label{color:#c6c1b6;font-size:9px;font-weight:800}
+.event-birth-year-rule [data-category-birth-year-rule]{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .event-birth-year-rule input{width:100%;min-height:40px;padding:9px;border:1px solid #39352a;border-radius:6px;background:#171612;color:var(--white)}
+.admin-registration-member-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.admin-registration-member{display:flex;gap:8px;align-items:flex-start;padding:9px;border:1px solid #302c22;border-radius:8px;background:#10100e}
+.admin-registration-member input{margin-top:3px}
+.admin-registration-member small{display:block;color:#918978;margin-top:3px}
 .event-birth-year-empty{grid-column:1/-1;margin:0;color:#999283;font-size:10px}
 .admin-team-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}
 .admin-team-card{display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center;gap:11px;min-height:150px;padding:14px;border:1px solid #39352a;border-radius:13px;background:linear-gradient(145deg,#191812,#11110f);color:var(--white);text-align:left;cursor:pointer;transition:transform .18s,border-color .18s,box-shadow .18s}
