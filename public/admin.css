@@ -74,6 +74,11 @@
 .admin-registration-member input{margin-top:3px}
 .admin-registration-member small{display:block;color:#918978;margin-top:3px}
 .event-birth-year-empty{grid-column:1/-1;margin:0;color:#999283;font-size:10px}
+.admin-team-search{display:grid;gap:7px;margin-top:18px}
+.admin-team-search label{color:#cfc7b4;font-size:10px;font-weight:800;letter-spacing:1px}
+.admin-team-search input{width:min(520px,100%);min-height:42px;padding:10px 13px;border:1px solid #4b4638;border-radius:8px;background:#0d0d0b;color:var(--white)}
+.admin-team-search input:focus{border-color:var(--gold);outline:none;box-shadow:0 0 0 2px rgba(232,195,107,.12)}
+.admin-team-search-empty{grid-column:1/-1}
 .admin-team-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}
 .admin-team-card{display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center;gap:11px;min-height:150px;padding:14px;border:1px solid #39352a;border-radius:13px;background:linear-gradient(145deg,#191812,#11110f);color:var(--white);text-align:left;cursor:pointer;transition:transform .18s,border-color .18s,box-shadow .18s}
 .admin-team-card:hover{transform:translateY(-3px);border-color:var(--gold);box-shadow:0 12px 28px rgba(232,195,107,.08)}
