@@ -2033,6 +2033,25 @@ app.post('/api/voting/payments', requireVoter, votingPurchaseLimiter, async (req
       if (gatewayPayment.order_id !== orderId || gatewayPayment.payment_type !== 'qris' ||
           Number(gatewayPayment.gross_amount) !== amount || !gatewayPayment.transaction_id ||
           !qrAction || !validMidtransQrUrl(qrAction.url)) {
+        const actionDiagnostics = Array.isArray(gatewayPayment.actions)
+          ? gatewayPayment.actions.map(action => {
+              let host = '';
+              let pathname = '';
+              try {
+                const actionUrl = new URL(action.url);
+                host = actionUrl.host;
+                pathname = actionUrl.pathname;
+              } catch {}
+              return { name: action.name, host, pathname };
+            })
+          : [];
+        console.error('Respons charge Midtrans tidak dikenali:', {
+          order_id_match: gatewayPayment.order_id === orderId,
+          payment_type: gatewayPayment.payment_type,
+          gross_amount: gatewayPayment.gross_amount,
+          has_transaction_id: Boolean(gatewayPayment.transaction_id),
+          actions: actionDiagnostics
+        });
         throw new Error('Respons QRIS Midtrans tidak lengkap atau tidak valid.');
       }
       qrUrl = new URL(qrAction.url).toString();
