@@ -5812,26 +5812,44 @@ app.get('/api/pass/directory', (req, res) => {
     if (!validPassToken(token) || hashPassToken(token) !== db.prepare(
       'SELECT token_hash FROM ifl_member_cards WHERE member_id=?'
     ).get(card.id)?.token_hash) continue;
-    const teamName = card.team_name || 'Tim Tidak Bernama';
-    const teamKey = `name:${normalizeTeamName(teamName)}`;
-    if (!teams.has(teamKey)) {
-      teams.set(teamKey, {
-        id: teamKey,
-        name: teamName,
-        logo_name: card.team_account_id ? teamLogos.get(card.team_account_id) || null : null,
-        members: []
+    let participantTeamNames = [];
+    if (card.source_type === 'team_player') {
+      participantTeamNames = db.prepare(`SELECT DISTINCT NULLIF(TRIM(et.team_name),'') AS team_name
+        FROM team_roster_players rp
+        JOIN team_roster_submissions rs ON rs.id=rp.submission_id
+        JOIN event_teams et ON et.id=rs.event_team_id
+        WHERE rs.status='approved' AND rp.team_account_player_id=?`).all(card.source_id)
+        .map(row => row.team_name).filter(Boolean);
+    } else if (card.source_type === 'team_staff') {
+      participantTeamNames = db.prepare(`SELECT DISTINCT NULLIF(TRIM(et.team_name),'') AS team_name
+        FROM team_roster_staff rsf
+        JOIN team_roster_submissions rs ON rs.id=rsf.submission_id
+        JOIN event_teams et ON et.id=rs.event_team_id
+        WHERE rs.status='approved' AND rsf.team_account_staff_id=?`).all(card.source_id)
+        .map(row => row.team_name).filter(Boolean);
+    }
+    if (!participantTeamNames.length) participantTeamNames = [card.team_name || 'Tim Tidak Bernama'];
+    for (const teamName of participantTeamNames) {
+      const teamKey = `name:${normalizeTeamName(teamName)}`;
+      if (!teams.has(teamKey)) {
+        teams.set(teamKey, {
+          id: teamKey,
+          name: teamName,
+          logo_name: card.team_account_id ? teamLogos.get(card.team_account_id) || null : null,
+          members: []
+        });
+      }
+      teams.get(teamKey).members.push({
+        id: card.id,
+        member_code: card.member_code,
+        member_type: card.member_type,
+        member_name: card.member_name,
+        jersey_number: card.jersey_number,
+        position: card.position,
+        photo_name: card.photo_name,
+        card_url: `/player-pass?token=${encodeURIComponent(token)}`
       });
     }
-    teams.get(teamKey).members.push({
-      id: card.id,
-      member_code: card.member_code,
-      member_type: card.member_type,
-      member_name: card.member_name,
-      jersey_number: card.jersey_number,
-      position: card.position,
-      photo_name: card.photo_name,
-      card_url: `/player-pass?token=${encodeURIComponent(token)}`
-    });
   }
   res.json({ teams: [...teams.values()].sort((a,b) =>
     a.name.localeCompare(b.name,'id-ID',{sensitivity:'base'})) });
