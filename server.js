@@ -5140,7 +5140,7 @@ function syncIflPassMembers() {
   const sync = db.transaction(() => {
     const registeredPlayerIds = new Set();
     const players = db.prepare(`SELECT rp.team_account_player_id,rp.player_name,rp.jersey_number,rp.position,rp.photo_name,
-      et.team_account_id,t.team_name
+      et.team_account_id,COALESCE(NULLIF(TRIM(et.team_name),''),t.team_name) AS participant_team_name,t.team_name
       FROM team_roster_players rp
       JOIN team_roster_submissions rs ON rs.id=rp.submission_id
       JOIN event_teams et ON et.id=rs.event_team_id
@@ -5162,7 +5162,7 @@ function syncIflPassMembers() {
       }
       if (!player || Number(player.verified)!==1) continue;
       registeredPlayerIds.add(player.id);
-      addOrRefresh.run(newIflMemberCode(),'player',player.player_name,player.team_name || rosterPlayer.team_name,
+      addOrRefresh.run(newIflMemberCode(),'player',player.player_name,rosterPlayer.participant_team_name,
         rosterPlayer.team_account_id,'team_player',player.id,player.jersey_number,player.position,player.photo_name);
       const member = db.prepare(`SELECT id FROM ifl_members
         WHERE source_type='team_player' AND source_id=?`).get(player.id);
@@ -5172,17 +5172,17 @@ function syncIflPassMembers() {
         const account = ensureParticipantAccount({
           ...player, id: member.id, source_id: player.id,
           source_type: 'team_player', member_name: player.player_name,
-          team_name: rosterPlayer.team_name
+          team_name: rosterPlayer.participant_team_name
         });
         if (account.created) newAccounts[member.id] = {
-          member_id: member.id, member_name: player.player_name, team_name: rosterPlayer.team_name,
+          member_id: member.id, member_name: player.player_name, team_name: rosterPlayer.participant_team_name,
           username: account.username, password: account.password
         };
       }
     }
     const registeredStaffIds = new Set();
     const staffRows = db.prepare(`SELECT rp.team_account_staff_id,rp.staff_name,rp.role,rp.position,rp.photo_name,
-      et.team_account_id,t.team_name
+      et.team_account_id,COALESCE(NULLIF(TRIM(et.team_name),''),t.team_name) AS participant_team_name,t.team_name
       FROM team_roster_staff rp
       JOIN team_roster_submissions rs ON rs.id=rp.submission_id
       JOIN event_teams et ON et.id=rs.event_team_id
@@ -5204,7 +5204,7 @@ function syncIflPassMembers() {
       if (!staff) continue;
       registeredStaffIds.add(staff.id);
       const memberType = rosterStaff.role === 'Pelatih' ? 'coach' : 'official';
-      addOrRefresh.run(newIflMemberCode(),memberType,staff.staff_name,rosterStaff.team_name,
+      addOrRefresh.run(newIflMemberCode(),memberType,staff.staff_name,rosterStaff.participant_team_name,
         rosterStaff.team_account_id,'team_staff',staff.id,null,staff.position,staff.photo_name);
       const passMember = db.prepare(`SELECT id FROM ifl_members
         WHERE source_type='team_staff' AND source_id=?`).get(staff.id);
@@ -5214,10 +5214,10 @@ function syncIflPassMembers() {
         const account = ensureParticipantAccount({
           ...staff, id: passMember.id, source_id: staff.id,
           source_type: 'team_staff', member_name: staff.staff_name,
-          team_name: rosterStaff.team_name
+          team_name: rosterStaff.participant_team_name
         });
         if (account.created) newAccounts[passMember.id] = {
-          member_id: passMember.id, member_name: staff.staff_name, team_name: rosterStaff.team_name,
+          member_id: passMember.id, member_name: staff.staff_name, team_name: rosterStaff.participant_team_name,
           username: account.username, password: account.password
         };
       }
