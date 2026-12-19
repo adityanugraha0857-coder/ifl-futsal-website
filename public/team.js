@@ -333,7 +333,7 @@
     const photo = player.photo_name
       ? `<img src="/api/team/players/${player.id}/photo" alt="Foto ${escapeHtml(player.name)}" loading="lazy">`
       : '<span class="member-no-photo">PEMAIN</span>';
-    const editButton = verified ? '' : `<button type="button" data-profile-edit-player="${player.id}">EDIT</button>`;
+    const editButton = `<button type="button" data-profile-edit-player="${player.id}">${verified ? 'UBAH NOMOR' : 'EDIT'}</button>`;
     return `<article class="member-card player-member-card team-directory-player team-profile-member-card">
       <button class="team-profile-member-main" type="button" data-profile-player-id="${player.id}" aria-label="Lihat profil ${escapeHtml(player.name)}">
         <div class="member-photo-wrap">
@@ -412,7 +412,7 @@
       ? `<label class="team-photo-upload">UNGGAH / GANTI FOTO<input type="file" data-player-photo="${player.id}" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"></label>`
       : '';
     const removeButton = editable
-      ? `${canEdit ? `<button class="mini-btn" type="button" data-edit-player="${player.id}" aria-label="Edit ${escapeHtml(player.name)}">EDIT DATA</button>` : ''}
+      ? `<button class="mini-btn" type="button" data-edit-player="${player.id}" aria-label="${verified ? 'Ubah nomor punggung' : 'Edit'} ${escapeHtml(player.name)}">${verified ? 'UBAH NOMOR' : 'EDIT DATA'}</button>
         <button class="mini-btn delete" type="button" data-delete-player="${player.id}" aria-label="Hapus ${escapeHtml(player.name)}">HAPUS PEMAIN</button>`
       : '';
     const birthDate = player.birth_date
@@ -452,26 +452,40 @@
       if (button) button.disabled = false;
     }
   }
+  function preparePlayerEdit(player) {
+    const verified = Number(player.verified) === 1;
+    $('#playerEditId').value = String(player.id);
+    $('#playerName').value = player.name;
+    $('#playerNumber').value = player.number;
+    $('#playerPosition').value = player.position;
+    $('#playerBirthPlace').value = player.birth_place;
+    $('#playerBirthDate').value = player.birth_date;
+    $('#playerNik').value = player.nik;
+    ['playerName','playerPosition','playerBirthPlace','playerBirthDate','playerNik','playerPhoto'].forEach(id => {
+      $(`#${id}`).disabled = verified;
+    });
+    $('#playerPhoto').required = false;
+    $('#playerPhotoHint').textContent = verified
+      ? 'Pemain terverifikasi: hanya nomor punggung yang dapat diubah.'
+      : 'Opsional saat edit. Jika tidak memilih foto baru, foto saat ini tetap digunakan.';
+    $('#playerSubmitButton').textContent = verified ? 'SIMPAN NOMOR PUNGGUNG' : 'SIMPAN PERUBAHAN';
+    $('#cancelPlayerEdit').hidden = false;
+  }
+  function resetPlayerEditFields() {
+    ['playerName','playerPosition','playerBirthPlace','playerBirthDate','playerNik','playerPhoto'].forEach(id => {
+      $(`#${id}`).disabled = false;
+    });
+  }
   $('#teamProfileContent').addEventListener('click', event => {
     const editPlayer = event.target.closest('[data-profile-edit-player]');
     if (editPlayer) {
       const player = state.team.players.find(item => item.id === Number(editPlayer.dataset.profileEditPlayer));
-      if (!player || Number(player.verified)) return;
+      if (!player) return;
       $('#teamProfileView').hidden = true;
       $('#teamManageView').hidden = false;
       $('#teamManageView').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      $('#playerEditId').value = String(player.id);
-      $('#playerName').value = player.name;
-      $('#playerNumber').value = player.number;
-      $('#playerPosition').value = player.position;
-      $('#playerBirthPlace').value = player.birth_place;
-      $('#playerBirthDate').value = player.birth_date;
-      $('#playerNik').value = player.nik;
-      $('#playerPhoto').required = false;
-      $('#playerPhotoHint').textContent = 'Opsional saat edit. Jika tidak memilih foto baru, foto saat ini tetap digunakan.';
-      $('#playerSubmitButton').textContent = 'SIMPAN PERUBAHAN';
-      $('#cancelPlayerEdit').hidden = false;
-      $('#playerName').focus();
+      preparePlayerEdit(player);
+      (Number(player.verified) === 1 ? $('#playerNumber') : $('#playerName')).focus();
       return;
     }
     const editStaff = event.target.closest('[data-profile-edit-staff]');
@@ -725,13 +739,17 @@
         state.team.players.push(result);
       }
       form.reset();
+      resetPlayerEditFields();
       renderTeam();
       $('#playerEditId').value = '';
       $('#playerPhoto').required = true;
       $('#playerPhotoHint').textContent = 'PNG, JPG, atau WEBP maksimal 2 MB. Pemain baru otomatis berstatus belum diverifikasi.';
       $('#playerSubmitButton').textContent = '+ TAMBAH PEMAIN';
       $('#cancelPlayerEdit').hidden = true;
-      message('#playerMessage', editId ? 'Data pemain berhasil diperbarui dan menunggu verifikasi admin.' : 'Pemain berhasil ditambahkan dan menunggu verifikasi admin.');
+      const editedPlayer = editId ? state.team.players.find(player => player.id === result.id) : null;
+      message('#playerMessage', editId
+        ? (Number(editedPlayer?.verified) === 1 ? 'Nomor punggung pemain berhasil diperbarui.' : 'Data pemain berhasil diperbarui dan menunggu verifikasi admin.')
+        : 'Pemain berhasil ditambahkan dan menunggu verifikasi admin.');
       if (file) {
         try {
           const photo = await request(`/api/team/players/${result.id}/photo`, { method: 'PUT', body: file });
@@ -803,6 +821,7 @@
   });
   $('#cancelPlayerEdit').addEventListener('click', () => {
     $('#playerForm').reset();
+    resetPlayerEditFields();
     $('#playerEditId').value = '';
     $('#playerPhoto').required = true;
     $('#playerPhotoHint').textContent = 'PNG, JPG, atau WEBP maksimal 2 MB. Pemain baru otomatis berstatus belum diverifikasi.';
@@ -825,18 +844,8 @@
     const editStaffId = event.target.closest('[data-edit-staff]')?.dataset.editStaff;
     if (editPlayerId) {
       const player = state.team.players.find(member => member.id === Number(editPlayerId));
-      if (!player || Number(player.verified)) return;
-      $('#playerEditId').value = String(player.id);
-      $('#playerName').value = player.name;
-      $('#playerNumber').value = player.number;
-      $('#playerPosition').value = player.position;
-      $('#playerBirthPlace').value = player.birth_place;
-      $('#playerBirthDate').value = player.birth_date;
-      $('#playerNik').value = player.nik;
-      $('#playerPhoto').required = false;
-      $('#playerPhotoHint').textContent = 'Opsional saat edit. Jika tidak memilih foto baru, foto saat ini tetap digunakan.';
-      $('#playerSubmitButton').textContent = 'SIMPAN PERUBAHAN';
-      $('#cancelPlayerEdit').hidden = false;
+      if (!player) return;
+      preparePlayerEdit(player);
       $('#playerMessage').scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }

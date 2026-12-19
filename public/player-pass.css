@@ -29,6 +29,22 @@
 .pass-team-detail .admin-team-detail-heading h2{margin:2px 0!important;color:#fff;font:900 28px/1 var(--display);text-transform:uppercase}
 .pass-team-detail .admin-team-detail-heading small{color:#a8a293;font-size:9px}
 .pass-team-detail .pass-filter-row{margin-top:16px}
+.pass-admin-member-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.pass-admin-member-card{display:grid;gap:12px;min-width:0;padding:14px;border:1px solid #39352a;border-radius:12px;background:linear-gradient(145deg,#191812,#11110f)}
+.pass-admin-member-main{display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center;gap:11px}
+.pass-admin-member-photo{display:grid;width:58px;height:68px;place-items:center;overflow:hidden;border:1px solid #574a30;border-radius:8px;background:#090908;color:var(--gold);font:900 18px "Saira Condensed",sans-serif}
+.pass-admin-member-photo img{width:100%;height:100%;object-fit:cover}
+.pass-admin-member-info{display:grid;min-width:0;gap:3px}
+.pass-admin-member-info small{color:#989182;font-size:8px;font-weight:800;letter-spacing:.5px}
+.pass-admin-member-info b{overflow:hidden;color:#fff;font:900 20px/1 "Saira Condensed",sans-serif;text-overflow:ellipsis;text-transform:uppercase;white-space:nowrap}
+.pass-admin-member-info span{overflow:hidden;color:#bcb4a1;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+.pass-admin-member-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-top:10px;border-top:1px solid #302c22}
+.pass-admin-member-meta>div{display:grid;min-width:0;gap:3px}
+.pass-admin-member-meta span{color:#989182;font-size:7px;font-weight:800}
+.pass-admin-member-meta b{overflow:hidden;color:#d9d3c5;font-size:8px;line-height:1.25;text-overflow:ellipsis}
+.pass-admin-member-meta b.active{color:#94e6bf}
+.pass-admin-member-meta b.inactive{color:#ffb1a7}
+.pass-admin-member-card .pass-actions{justify-content:flex-start}
 .pass-toggle{display:flex;align-items:center;gap:9px;min-height:40px;color:#e3e7ed;font-size:10px;font-weight:700}
 .pass-toggle input{width:18px;height:18px;accent-color:#2874c9}
 .pass-access-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:16px 0 12px}
@@ -131,12 +147,12 @@
 .pass-member-section-heading h2{margin:0;color:#f2d578;font:900 22px/1 "Saira Condensed",sans-serif;letter-spacing:.8px}
 .pass-member-section-heading span{color:#c6b789;font-size:8px;font-weight:900;letter-spacing:.7px}
 .pass-member-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.pass-team-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.pass-team-grid>.pass-team-card{display:grid;min-height:190px;place-items:center;align-content:center;gap:10px;padding:18px;border:1px solid rgba(232,195,107,.38);border-radius:14px;background:linear-gradient(145deg,#17140d,#0b0b09);color:#fff;cursor:pointer;text-align:center}
-.pass-team-card img{width:92px;height:92px;border:1px solid #d6ad4d;border-radius:14px;object-fit:cover}
-.pass-team-card>span{display:grid;width:92px;height:92px;place-items:center;border:1px solid #d6ad4d;border-radius:14px;background:#2a210e;color:#f2d578;font:900 28px "Saira Condensed",sans-serif}
-.pass-team-card strong{font:900 20px/1 "Saira Condensed",sans-serif;text-transform:uppercase}
-.pass-team-card small{color:#c6b789;font-size:9px;font-weight:800;letter-spacing:.8px}
+.pass-page .pass-team-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.pass-page .pass-team-grid>.pass-team-card{display:grid;min-height:190px;place-items:center;align-content:center;gap:10px;padding:18px;border:1px solid rgba(232,195,107,.38);border-radius:14px;background:linear-gradient(145deg,#17140d,#0b0b09);color:#fff;cursor:pointer;text-align:center}
+.pass-page .pass-team-card img{width:92px;height:92px;border:1px solid #d6ad4d;border-radius:14px;object-fit:cover}
+.pass-page .pass-team-card>span{display:grid;width:92px;height:92px;place-items:center;border:1px solid #d6ad4d;border-radius:14px;background:#2a210e;color:#f2d578;font:900 28px "Saira Condensed",sans-serif}
+.pass-page .pass-team-card strong{font:900 20px/1 "Saira Condensed",sans-serif;text-transform:uppercase}
+.pass-page .pass-team-card small{color:#c6b789;font-size:9px;font-weight:800;letter-spacing:.8px}
 .pass-team-heading{display:flex;align-items:center;gap:14px;margin:16px 0 18px;padding:12px 14px;border:1px solid rgba(232,195,107,.35);border-radius:12px;background:rgba(23,20,13,.9)}
 .pass-team-heading img,.pass-team-heading>span{display:grid;width:72px;height:72px;flex:0 0 72px;place-items:center;border:1px solid #d6ad4d;border-radius:10px;object-fit:cover;color:#f2d578;font:900 22px "Saira Condensed",sans-serif}
 .pass-team-heading p{margin:0 0 4px;color:#d6ad4d;font-size:8px;font-weight:900;letter-spacing:1.2px}
@@ -197,9 +213,11 @@
 .gate-page .mini-btn:hover{border-color:#9bc0f7}
 @media(max-width:850px){.pass-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:650px){
-  .pass-team-grid{grid-template-columns:1fr}
+  .pass-page .pass-team-grid{grid-template-columns:1fr}
   .pass-member-grid{grid-template-columns:1fr}
   .pass-member-group{grid-template-columns:1fr}
+  .pass-admin-member-grid{grid-template-columns:1fr}
+  .pass-admin-member-meta{grid-template-columns:1fr}
   .pass-member-card{grid-template-columns:62px minmax(0,1fr)}
   .pass-member-card em{grid-column:2}
   .pass-directory-heading h1{font-size:34px}

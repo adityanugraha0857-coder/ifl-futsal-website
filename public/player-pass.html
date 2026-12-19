@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/player-pass.css?v=7">
-  <script src="/player-pass.js?v=8" defer></script>
+  <script src="/player-pass.js?v=9" defer></script>
 </head>
 <body class="pass-page">
   <header class="pass-public-header">
@@ -57,7 +57,7 @@
           <div class="digital-pass-card-brand">
             <img src="/assets/ifl-event-logo.jpeg" alt="IFL Event">
             <span>IFL EVENT<small>OFFICIAL MEMBERSHIP</small></span>
-            <div class="digital-pass-heading"><strong>PLAYER PASS</strong><small>PLAY · COMPETE · BE A CHAMPION</small></div>
+            <div class="digital-pass-heading"><strong id="passCardHeading">PLAYER PASS</strong><small>PLAY · COMPETE · BE A CHAMPION</small></div>
           </div>
           <div class="digital-pass-member">
             <div class="digital-pass-photo" id="passPhotoWrap">
@@ -103,7 +103,7 @@
   </main>
   <dialog id="qrDialog" class="pass-qr-dialog">
     <button id="closeQr" type="button" aria-label="Tutup">×</button>
-    <p>IFL PLAYER PASS</p><img id="largeQr" alt="QR Code anggota ukuran besar">
+    <p id="qrDialogHeading">IFL PLAYER PASS</p><img id="largeQr" alt="QR Code anggota ukuran besar">
     <strong id="largeQrCode"></strong><small>Kartu digital anggota IFL Event.</small>
   </dialog>
 </body>

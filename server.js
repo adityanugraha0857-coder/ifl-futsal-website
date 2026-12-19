@@ -544,6 +544,17 @@ if (/UNIQUE\s*\(\s*team_account_id\s*,\s*jersey_number\s*\)/i.test(teamAccountPl
   CREATE INDEX IF NOT EXISTS team_account_players_team_idx
     ON team_account_players(team_account_id, jersey_number, id);`);
 }
+const legacyPlayerUniqueIndexes = db.prepare(`PRAGMA index_list('team_account_players')`).all()
+  .filter(index => Number(index.unique) === 1);
+for (const index of legacyPlayerUniqueIndexes) {
+  const columns = db.prepare(`PRAGMA index_info('${String(index.name).replace(/'/g,"''")}')`).all()
+    .map(column => column.name);
+  if (columns.length === 2 &&
+      columns[0] === 'team_account_id' &&
+      columns[1] === 'jersey_number') {
+    db.exec(`DROP INDEX "${String(index.name).replace(/"/g,'""')}"`);
+  }
+}
 const eventTeamColumns = new Set(db.pragma('table_info(event_teams)').map(column => column.name));
 if (!eventTeamColumns.has('event_category')) {
   db.exec("ALTER TABLE event_teams ADD COLUMN event_category TEXT NOT NULL DEFAULT ''");
@@ -2811,10 +2822,29 @@ app.put('/api/team/players/:id', requireTeam, (req, res) => {
       !Number.isInteger(number) || number < 0 || number > 9999) {
     return apiError(res, 'Lengkapi nama, nomor, posisi, tempat/tanggal lahir, dan NIK 16 digit yang valid.');
   }
-  const player = db.prepare(`SELECT photo_name,verified FROM team_account_players
+  const player = db.prepare(`SELECT photo_name,verified,player_name,jersey_number,position,
+      birth_place,birth_date,nik FROM team_account_players
     WHERE id=? AND team_account_id=?`).get(id, teamId);
   if (!player) return apiError(res, 'Pemain tidak ditemukan.', 404);
-  if (player.verified) return apiError(res, 'Pemain sudah terverifikasi admin dan tidak dapat diubah.', 409);
+  if (Number(player.verified) === 1) {
+    const unchanged = String(player.player_name) === name &&
+      String(player.position) === position &&
+      String(player.birth_place) === birthPlace &&
+      String(player.birth_date) === birthDate &&
+      String(player.nik) === nik;
+    if (!unchanged) {
+      return apiError(res, 'Pemain terverifikasi hanya dapat mengubah nomor punggung.', 409);
+    }
+    db.prepare(`UPDATE team_account_players SET jersey_number=? WHERE id=? AND team_account_id=? AND verified=1`)
+      .run(number, id, teamId);
+    syncIflPassMembers();
+    return res.json({
+      id, name: player.player_name, number, position: player.position,
+      birth_place: player.birth_place, birth_date: player.birth_date,
+      nik: player.nik, photo_name: player.photo_name, verified: 1,
+      verified_at: player.verified_at || null
+    });
+  }
   const update = db.prepare(`UPDATE team_account_players SET player_name=?,jersey_number=?,position=?,
       birth_place=?,birth_date=?,nik=?,verified=0,verified_at=NULL,verified_by_admin_id=NULL
       WHERE id=? AND team_account_id=? AND verified=0`)

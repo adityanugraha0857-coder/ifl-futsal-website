@@ -3,6 +3,11 @@
   const $ = selector => document.querySelector(selector);
   const token = new URLSearchParams(location.search).get('token') || '';
   const roleName = role => ({player:'PLAYER',coach:'COACH',official:'OFFICIAL'}[role]||'MEMBER');
+  const passHeadingName = role => ({
+    player:'PLAYER PASS',
+    coach:'COACH PASS',
+    official:'OFFICIAL PASS'
+  }[role]||'MEMBER PASS');
   const isPassActive = member => member.status==='active'&&member.source_valid&&Boolean(member.card_enabled);
   let directoryState = null;
   let activePassRole = 'all';
@@ -95,6 +100,9 @@
   function render(passData) {
     const member=passData.member;
     window.__iflPassMember=member;
+    const passHeading=passHeadingName(member.member_type);
+    $('#passCardHeading').textContent=passHeading;
+    $('#qrDialogHeading').textContent=`IFL ${passHeading}`;
     $('#passRole').textContent=roleName(member.member_type);
     $('#passName').textContent=member.member_name;
     $('#passTeam').textContent=member.team_name;
@@ -184,7 +192,7 @@
       ctx.textAlign='right';
       ctx.fillStyle='#efc85f';
       ctx.font='900 38px Saira Condensed, Arial';
-      ctx.fillText('PLAYER PASS',1145,78);
+      ctx.fillText(passHeadingName(member.member_type),1145,78);
       ctx.fillStyle='#ded0a5';
       ctx.font='700 12px Arial';
       ctx.fillText('PLAY · COMPETE · BE A CHAMPION',1145,108);
@@ -292,7 +300,7 @@
       const link=document.createElement('a');
       const safeName=String(member.member_name||'member').replace(/[^A-Za-z0-9_-]+/g,'-').replace(/^-|-$/g,'').toLowerCase();
       link.href=url;
-      link.download=`ifl-player-pass-${safeName||'member'}.png`;
+      link.download=`ifl-${member.member_type==='player'?'player':member.member_type==='coach'?'coach':'official'}-pass-${safeName||'member'}.png`;
       document.body.append(link);
       link.click();
       link.remove();

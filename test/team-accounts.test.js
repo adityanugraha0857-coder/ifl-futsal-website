@@ -670,6 +670,16 @@ test('team accounts manage a private roster and publish their team profile', asy
       })
     }, firstCookie);
     assert.equal(editVerifiedPlayer.response.status, 409);
+    const editVerifiedNumber = await request(`/api/team/players/${playerId}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        name: 'Pemain Diperbarui', number: 12, position: 'Kiper',
+        birth_place: 'Singkawang', birth_date: dateOnly(birthDateForAge16), nik: '1234567890123456'
+      })
+    }, firstCookie);
+    assert.equal(editVerifiedNumber.response.status, 200, editVerifiedNumber.payload.error);
+    assert.equal(editVerifiedNumber.payload.number, 12);
+    assert.equal(editVerifiedNumber.payload.name, 'Pemain Diperbarui');
     const replaceVerifiedPlayerPhoto = await request(`/api/team/players/${playerId}/photo`, {
       method: 'PUT',
       headers: { 'Content-Type': 'image/png' },
@@ -680,6 +690,7 @@ test('team accounts manage a private roster and publish their team profile', asy
     const verifiedProfilePlayer = profileAfterRejectedEdit.payload.players.find(player => player.id === playerId);
     assert.equal(verifiedProfilePlayer.name, 'Pemain Diperbarui');
     assert.equal(verifiedProfilePlayer.verified, 1);
+    assert.equal(verifiedProfilePlayer.number, 12);
 
     const login = await request('/api/team/login', {
       method: 'POST',

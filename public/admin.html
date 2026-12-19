@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="id">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-  <title>Admin Panel — IFL Event</title><link rel="shortcut icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="64x64" href="/assets/ifl-event-icon-64.png"><link rel="apple-touch-icon" sizes="180x180" href="/assets/ifl-event-icon-180.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/rosters.css?v=3"><link rel="stylesheet" href="/admin.css?v=13"><link rel="stylesheet" href="/player-pass.css?v=4"><script src="/image-processing.js" defer></script><script src="/admin.js?v=21" defer></script><script src="/admin-pass.js?v=5" defer></script>
+  <title>Admin Panel — IFL Event</title><link rel="shortcut icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="64x64" href="/assets/ifl-event-icon-64.png"><link rel="apple-touch-icon" sizes="180x180" href="/assets/ifl-event-icon-180.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/rosters.css?v=3"><link rel="stylesheet" href="/admin.css?v=14"><link rel="stylesheet" href="/player-pass.css?v=5"><script src="/image-processing.js" defer></script><script src="/admin.js?v=21" defer></script><script src="/admin-pass.js?v=6" defer></script>
 </head>
 <body class="admin-body">
   <main class="admin-shell">
@@ -85,7 +85,7 @@
             <select id="passMemberRoleFilter" aria-label="Filter role"><option value="">Semua role</option><option value="player">Pemain</option><option value="coach">Pelatih</option><option value="official">Official</option></select>
             <select id="passMemberStatusFilter" aria-label="Filter status"><option value="">Semua status</option><option value="active">Aktif</option><option value="inactive">Nonaktif</option></select>
           </div>
-          <div class="admin-table-wrap"><table class="admin-table pass-table"><thead><tr><th>ANGGOTA</th><th>ROLE</th><th>AKUN PESERTA</th><th>ID CARD</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody id="passMembersTable"></tbody></table></div>
+          <div id="passMembersGrid" class="pass-admin-member-grid"></div>
           </section>
           <p class="form-message" id="passMemberMessage" role="status"></p>
           <div id="passCardLinkNotice" class="pass-link-notice" hidden></div>
