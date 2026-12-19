@@ -5794,8 +5794,6 @@ app.get('/api/pass/directory', (req, res) => {
   res.set('Cache-Control','no-store');
   const teamLogos = new Map(db.prepare('SELECT id,team_name,logo_name FROM team_accounts').all()
     .map(team => [team.id, team.logo_name || null]));
-  const teamNamesById = new Map(db.prepare('SELECT id,team_name FROM team_accounts').all()
-    .map(team => [team.id, team.team_name]));
   const teams = new Map();
   const cards = db.prepare(`SELECT m.id,m.member_code,m.member_type,m.member_name,m.team_name,
     m.team_account_id,m.source_type,m.source_id,m.jersey_number,m.position,m.photo_name,m.status,
@@ -5815,13 +5813,11 @@ app.get('/api/pass/directory', (req, res) => {
       'SELECT token_hash FROM ifl_member_cards WHERE member_id=?'
     ).get(card.id)?.token_hash) continue;
     const teamName = card.team_name || 'Tim Tidak Bernama';
-    const teamKey = card.team_account_id
-      ? `account:${card.team_account_id}`
-      : `name:${normalizeTeamName(teamName)}`;
+    const teamKey = `name:${normalizeTeamName(teamName)}`;
     if (!teams.has(teamKey)) {
       teams.set(teamKey, {
         id: teamKey,
-        name: card.team_account_id ? (teamNamesById.get(card.team_account_id) || teamName) : teamName,
+        name: teamName,
         logo_name: card.team_account_id ? teamLogos.get(card.team_account_id) || null : null,
         members: []
       });
