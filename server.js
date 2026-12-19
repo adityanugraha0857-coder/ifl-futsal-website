@@ -4214,6 +4214,7 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
     }
   }
 
+  let approvedSubmissionId = null;
   try {
     db.transaction(() => {
       if (status === 'approved') {
@@ -4231,6 +4232,7 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
             event_team_id,status,reviewed_at
           ) VALUES(?,'approved',CURRENT_TIMESTAMP)`).run(Number(teamResult.lastInsertRowid));
           const submissionId = Number(submission.lastInsertRowid);
+          approvedSubmissionId = submissionId;
           const addPlayer = db.prepare(`INSERT INTO team_roster_players(
             submission_id,team_account_player_id,player_name,jersey_number,position,birth_info,photo_name,sort_order
           ) VALUES(?,?,?,?,?,?,?,?)`);
@@ -4251,7 +4253,10 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
       db.prepare(`UPDATE participant_registrations SET status=?,reviewed_at=CURRENT_TIMESTAMP
         WHERE id=? AND status='pending'`).run(status, id);
     })();
-      if (status === 'approved') syncIflPassMembers();
+      if (status === 'approved') {
+        syncIflPassMembers();
+        activateApprovedStaffPassCards(approvedSubmissionId);
+      }
   } catch (error) {
     return next(error);
   }
@@ -5272,6 +5277,40 @@ function passMemberSourceIsValid(member) {
       .get(member.source_id, member.source_id));
   }
   return member.source_type === 'manual';
+}
+function activateApprovedStaffPassCards(submissionId) {
+  if (!Number.isInteger(submissionId) || submissionId < 1) return;
+  const submission = db.prepare(`SELECT rs.event_team_id,et.team_account_id
+    FROM team_roster_submissions rs
+    JOIN event_teams et ON et.id=rs.event_team_id
+    WHERE rs.id=?`).get(submissionId);
+  if (!submission?.team_account_id) return;
+  const staffRows = db.prepare(`SELECT team_account_staff_id,staff_name,role
+    FROM team_roster_staff WHERE submission_id=?`).all(submissionId);
+  for (const rosterStaff of staffRows) {
+    let staffId = Number(rosterStaff.team_account_staff_id);
+    if (!Number.isInteger(staffId) || staffId < 1) {
+      staffId = db.prepare(`SELECT id FROM team_account_staff
+        WHERE team_account_id=? AND LOWER(TRIM(staff_name))=LOWER(TRIM(?)) AND role=?
+        ORDER BY id LIMIT 1`).get(
+          submission.team_account_id,
+          rosterStaff.staff_name,
+          rosterStaff.role
+        )?.id;
+    }
+    staffId = Number(staffId);
+    if (!Number.isInteger(staffId) || staffId < 1) continue;
+    let member = db.prepare(`SELECT id FROM ifl_members
+      WHERE source_type='team_staff' AND source_id=?`).get(staffId);
+    if (!member) continue;
+    db.prepare(`UPDATE ifl_members SET status='active',updated_at=CURRENT_TIMESTAMP WHERE id=?`).run(member.id);
+    const card = db.prepare('SELECT member_id FROM ifl_member_cards WHERE member_id=?').get(member.id);
+    if (card) {
+      db.prepare('UPDATE ifl_member_cards SET card_enabled=1 WHERE member_id=?').run(member.id);
+    } else {
+      issueIflPassCard(member.id);
+    }
+  }
 }
 function passMemberByToken(tokenHash) {
   return db.prepare(`SELECT m.id,m.member_code,m.member_type,m.member_name,m.team_name,
