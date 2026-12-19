@@ -134,8 +134,12 @@
             : ''}
           <button class="mini-btn" type="button" data-member-detail="${member.id}">DETAIL</button>
           ${member.source_type==='manual'?`<button class="mini-btn" type="button" data-edit-member="${member.id}">EDIT</button>`:''}
-          <button class="mini-btn" type="button" data-issue-card="${member.id}">${cardActive?'TERBITKAN ULANG':'BUAT / AKTIFKAN KARTU'}</button>
-          ${cardActive?`<button class="mini-btn" type="button" data-card-enabled="${member.id}" data-enabled="false">NONAKTIFKAN KARTU</button>`:''}
+          <button class="mini-btn" type="button" data-issue-card="${member.id}">${cardActive?'TERBITKAN ULANG':cardIssued?'BUAT / TERBITKAN ULANG KARTU':'BUAT KARTU'}</button>
+          ${cardActive
+            ? `<button class="mini-btn" type="button" data-card-enabled="${member.id}" data-enabled="false">NONAKTIFKAN KARTU</button>`
+            : cardIssued
+              ? `<button class="mini-btn" type="button" data-card-enabled="${member.id}" data-enabled="true">AKTIFKAN KARTU</button>`
+              : ''}
           <button class="mini-btn ${member.status==='active'?'delete':''}" type="button" data-member-status="${member.id}" data-status="${member.status==='active'?'inactive':'active'}">${member.status==='active'?'NONAKTIFKAN':'AKTIFKAN'}</button>
         </div>
       </article>`;
