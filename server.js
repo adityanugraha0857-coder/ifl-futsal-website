@@ -49,9 +49,18 @@ const MIDTRANS_API_BASE_URL = (() => {
       : 'https://api.sandbox.midtrans.com';
   }
   const parsed = new URL(testUrl);
-  if (process.env.NODE_ENV !== 'test' || parsed.protocol !== 'http:' ||
-      parsed.hostname !== '127.0.0.1' || parsed.pathname !== '/' || parsed.search || parsed.hash) {
-    throw new Error('MIDTRANS_API_BASE_URL hanya dapat diarahkan ke localhost dalam mode test.');
+  if (process.env.NODE_ENV === 'test') {
+    if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' ||
+        parsed.pathname !== '/' || parsed.search || parsed.hash) {
+      throw new Error('MIDTRANS_API_BASE_URL hanya dapat diarahkan ke localhost dalam mode test.');
+    }
+  } else {
+    const allowedUrl = MIDTRANS_ENV === 'production'
+      ? 'https://api.midtrans.com'
+      : 'https://api.sandbox.midtrans.com';
+    if (parsed.protocol !== 'https:' || testUrl !== allowedUrl) {
+      throw new Error('MIDTRANS_API_BASE_URL harus menggunakan domain Midtrans resmi.');
+    }
   }
   return parsed.origin;
 })();
