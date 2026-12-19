@@ -36,6 +36,7 @@ const TEAM_LOGOS_DIR = path.join(DATA_DIR, 'team-logos');
 const VOTING_ASSETS_DIR = path.join(DATA_DIR, 'voting-assets');
 const VOTING_PROOFS_DIR = path.join(DATA_DIR, 'voting-payment-proofs');
 const MIDTRANS_SERVER_KEY = String(process.env.MIDTRANS_SERVER_KEY || '').trim();
+const MIDTRANS_SIGNATURE_KEY = String(process.env.MIDTRANS_SIGNATURE_KEY || MIDTRANS_SERVER_KEY).trim();
 const MIDTRANS_ENV = process.env.MIDTRANS_ENV || 'sandbox';
 if (!['sandbox', 'production'].includes(MIDTRANS_ENV)) {
   throw new Error('MIDTRANS_ENV harus bernilai sandbox atau production.');
@@ -1731,9 +1732,9 @@ function validMidtransQrUrl(value) {
   }
 }
 function midtransSignatureMatches(notification) {
-  if (!MIDTRANS_SERVER_KEY || typeof notification.signature_key !== 'string') return false;
+  if (!MIDTRANS_SIGNATURE_KEY || typeof notification.signature_key !== 'string') return false;
   const expected = createHash('sha512')
-    .update(`${notification.order_id}${notification.status_code}${notification.gross_amount}${MIDTRANS_SERVER_KEY}`)
+    .update(`${notification.order_id}${notification.status_code}${notification.gross_amount}${MIDTRANS_SIGNATURE_KEY}`)
     .digest();
   const received = Buffer.from(notification.signature_key, 'hex');
   return received.length === expected.length && timingSafeEqual(received, expected);
@@ -2405,7 +2406,8 @@ app.post('/api/admin/event-team-registrations', requireAdmin, (req, res, next) =
         birth_place: player.birth_place,
         birth_date: player.birth_date,
         birth_info: combinedBirthInfo('', player.birth_place, player.birth_date),
-        photo: player.photo_name
+        photo: player.photo_name,
+        verified: Number(player.verified) === 1
       }));
       const staffForReview = staff.map(member => ({
         team_account_staff_id: member.id,
@@ -2570,7 +2572,8 @@ app.post('/api/team/event-registrations', requireTeam, (req, res) => {
       birth_place: player.birth_place,
       birth_date: player.birth_date,
       birth_info: combinedBirthInfo('', player.birth_place, player.birth_date),
-      photo: player.photo_name
+      photo: player.photo_name,
+      verified: Number(player.verified) === 1
     }));
     const staffForReview = staff.map(member => ({
       name: member.staff_name,
@@ -3448,13 +3451,24 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
     } else {
       const intake = db.prepare(`SELECT players_json,staff_json FROM participant_roster_intakes
         WHERE registration_id=?`).get(registration.id);
-      if (intake) roster = {
-        players: JSON.parse(intake.players_json).map(player => ({
-          ...player,
-          birth_info: combinedBirthInfo(player.birth_info, player.birth_place, player.birth_date)
-        })),
-        staff: JSON.parse(intake.staff_json)
-      };
+      if (intake) {
+        const players = JSON.parse(intake.players_json).map(player => {
+          const playerId = Number(player.team_account_player_id || player.id || 0);
+          const accountPlayer = playerId > 0 && registration.team_account_id
+            ? db.prepare('SELECT verified FROM team_account_players WHERE id=? AND team_account_id=?')
+              .get(playerId, registration.team_account_id)
+            : null;
+          return {
+            ...player,
+            birth_info: combinedBirthInfo(player.birth_info, player.birth_place, player.birth_date),
+            verified: accountPlayer ? Number(accountPlayer.verified) === 1 : Number(player.verified) === 1
+          };
+        });
+        roster = {
+          players,
+          staff: JSON.parse(intake.staff_json)
+        };
+      }
     }
     return {
       ...registration,
@@ -3998,6 +4012,48 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, requireLi
     }
   })();
   res.json({ ok: true });
+});
+app.put('/api/admin/participant-registrations/:id/lineup', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const registration = db.prepare('SELECT * FROM participant_registrations WHERE id=?').get(id);
+  if (!registration) return apiError(res, 'Pendaftaran tidak ditemukan.', 404);
+  if (registration.status !== 'pending') return apiError(res, 'Lineup hanya dapat diubah saat pendaftaran menunggu persetujuan.', 409);
+  if (!registration.team_account_id) return apiError(res, 'Pendaftaran ini tidak terhubung dengan akun tim.', 409);
+  const playerIds = req.body?.player_ids;
+  if (!Array.isArray(playerIds) || !playerIds.length || playerIds.length > 30 ||
+      playerIds.some(playerId => !Number.isInteger(Number(playerId))) ||
+      new Set(playerIds.map(Number)).size !== playerIds.length) {
+    return apiError(res, 'Lineup harus berisi daftar pemain yang unik dan valid.', 400);
+  }
+  const event = db.prepare('SELECT max_players_per_team FROM events WHERE id=?').get(registration.event_id);
+  if (!event || playerIds.length > event.max_players_per_team) {
+    return apiError(res, `Jumlah pemain melebihi batas ${event?.max_players_per_team || 30} pada event ini.`, 409);
+  }
+  const placeholders = playerIds.map(() => '?').join(',');
+  const sources = db.prepare(`SELECT id,player_name,jersey_number,position,birth_place,birth_date,photo_name,verified
+    FROM team_account_players WHERE team_account_id=? AND id IN (${placeholders})`)
+    .all(registration.team_account_id, ...playerIds.map(Number));
+  if (sources.length !== playerIds.length) return apiError(res, 'Ada pemain yang tidak berasal dari akun tim pendaftar.', 409);
+  const byId = new Map(sources.map(player => [Number(player.id), player]));
+  const players = playerIds.map(playerId => {
+    const player = byId.get(Number(playerId));
+    return {
+      team_account_player_id: player.id,
+      name: player.player_name,
+      number: player.jersey_number,
+      position: player.position,
+      birth_place: player.birth_place,
+      birth_date: player.birth_date,
+      birth_info: combinedBirthInfo('', player.birth_place, player.birth_date),
+      photo: player.photo_name,
+      verified: Number(player.verified) === 1
+    };
+  });
+  const intake = db.prepare('SELECT staff_json FROM participant_roster_intakes WHERE registration_id=?').get(id);
+  if (!intake) return apiError(res, 'Data roster pendaftaran tidak ditemukan.', 404);
+  db.prepare('UPDATE participant_roster_intakes SET players_json=? WHERE registration_id=?')
+    .run(JSON.stringify(players), id);
+  res.json({ ok: true, players });
 });
 app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, res, next) => {
   const id = Number(req.params.id);

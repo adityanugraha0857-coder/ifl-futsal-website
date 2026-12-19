@@ -146,6 +146,15 @@
 .team-registration-member-info{display:grid;min-width:0;gap:3px}
 .team-registration-member-info strong{color:#f3efe5;font-size:10px;overflow-wrap:anywhere}
 .team-registration-member-info small{color:#999283;font-size:9px;line-height:1.35;overflow-wrap:anywhere}
+.team-registration-verification{justify-self:start;width:max-content;margin-top:2px;padding:2px 5px;border:1px solid #67483f;border-radius:999px;color:#df9b89;font-size:7px;font-weight:900;letter-spacing:.35px}
+.team-registration-verification.is-verified{border-color:#3f6848;color:#9dd6a4}
+.team-registration-verification.is-unverified{border-color:#67483f;color:#df9b89}
+.team-registration-member{position:relative}
+.team-registration-lineup-actions{display:flex;align-self:center;gap:4px;margin-left:auto}
+.team-registration-lineup-actions .mini-btn{min-width:auto;min-height:28px;padding:5px 7px}
+.team-registration-add-player{display:flex;gap:8px;margin-top:10px}
+.team-registration-add-player select{min-width:0;flex:1;padding:8px;border:1px solid #39352a;border-radius:6px;background:#11110e;color:#f3efe5;font:inherit;font-size:10px}
+.team-registration-save-lineup{margin-top:10px}
 .team-registration-no-roster{margin:0;padding:12px 0;border-top:1px solid #302c22;color:#999283;font-size:10px}
 .team-registration-review-actions{display:flex;gap:8px;padding-top:13px}
 .team-registration-review-actions .mini-btn{min-width:88px;min-height:34px}

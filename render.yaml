@@ -21,6 +21,8 @@ services:
         value: sandbox
       - key: MIDTRANS_SERVER_KEY
         sync: false
+      - key: MIDTRANS_SIGNATURE_KEY
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT

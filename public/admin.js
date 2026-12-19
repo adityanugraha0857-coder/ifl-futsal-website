@@ -4,7 +4,7 @@
   const $$ = s => [...document.querySelectorAll(s)];
   const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtDate = v => { if(!v) return '—'; const d=new Date(`${v}T00:00:00`); return Number.isNaN(d.getTime())?v:new Intl.DateTimeFormat('id-ID',{day:'2-digit',month:'short',year:'numeric'}).format(d); };
-  const state = { events: [], matches: [], sponsors: [], team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '' };
+  const state = { events: [], matches: [], sponsors: [], team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '', registrationLineups: {} };
   const matchFilters = { event: 'all', category: 'all', date: 'all' };
   const logoPreviewUrls = { home: '', away: '' };
   let eventCategoryBirthYearMinimums = {};
@@ -150,6 +150,7 @@
       api('/api/admin/voting')
     ]);
     Object.assign(state,data,{team_players:teamPlayers,teams:teams.teams||[],voting});
+    state.registrationLineups={};
     renderTables(); renderSponsors(); renderTeamPlayers(); renderTeamAccounts(); renderVoting(); fillSettings(); fillEventOptions(); fillAdminEventTeamRegistrationOptions();
   }
   function fillAdminEventTeamRegistrationOptions() {
@@ -281,24 +282,32 @@
     const pending=state.participant_registrations.filter(registration=>registration.status==='pending');
     $('#teamEventRegistrationQueueCount').textContent=`${pending.length} menunggu`;
     $('#teamEventRegistrationCards').innerHTML=pending.length?pending.map(registration=>{
-      const players=registration.roster?.players||[];
+      if(!state.registrationLineups[registration.id]) state.registrationLineups[registration.id]=[...(registration.roster?.players||[])];
+      const players=state.registrationLineups[registration.id];
       const staff=registration.roster?.staff||[];
-      const roster=registration.roster?`<details class="team-registration-review-roster">
+      const roster=registration.roster?`<details class="team-registration-review-roster" open>
         <summary><span>ROSTER TIM</span><b>${players.length} pemain · ${staff.length} staf</b></summary>
         <div class="team-registration-review-groups">
-          ${players.length?`<section><h4>PEMAIN</h4><ul>${players.map(player=>{
+          ${players.length?`<section><h4>PEMAIN</h4><ul>${players.map((player,index)=>{
             const birthDetails=player.birth_place||player.birth_date
               ? [player.birth_place,player.birth_date?fmtDate(player.birth_date):''].filter(Boolean).join(' · ')
               : player.birth_info||'Tempat/tanggal lahir belum tersedia';
             const photo=player.photo
               ? `<img src="/team-logos/${encodeURIComponent(player.photo)}" alt="Foto ${escapeHtml(player.name)}" loading="lazy">`
               : '<span>FOTO</span>';
+            const verified=Number(player.verified)===1;
             return `<li class="team-registration-member">
               <span class="team-registration-member-photo">${photo}</span>
               <span class="team-registration-member-info">
                 <strong>${player.number==null?'':`#${escapeHtml(player.number)} · `}${escapeHtml(player.name)}</strong>
                 <small>${escapeHtml(player.position||'Posisi belum diisi')}</small>
                 <small>${escapeHtml(birthDetails)}</small>
+                <b class="team-registration-verification ${verified?'is-verified':'is-unverified'}">${verified?'TERVERIFIKASI':'BELUM TERVERIFIKASI'}</b>
+              </span>
+              <span class="team-registration-lineup-actions">
+                <button type="button" class="mini-btn" data-lineup-sort="up" data-registration-id="${registration.id}" data-player-index="${index}" ${index===0?'disabled':''}>▲</button>
+                <button type="button" class="mini-btn" data-lineup-sort="down" data-registration-id="${registration.id}" data-player-index="${index}" ${index===players.length-1?'disabled':''}>▼</button>
+                <button type="button" class="mini-btn delete" data-lineup-remove data-registration-id="${registration.id}" data-player-index="${index}" ${players.length===1?'disabled':''}>Hapus</button>
               </span>
             </li>`;
           }).join('')}</ul></section>`:''}
@@ -315,6 +324,18 @@
             </li>`;
           }).join('')}</ul></section>`:''}
         </div>
+        ${(()=>{
+          const available=(state.team_players||[]).filter(player=>player.team_account_id===registration.team_account_id&&
+            !players.some(selected=>Number(selected.team_account_player_id||selected.id)===Number(player.id)));
+          return available.length?`<div class="team-registration-add-player">
+            <select data-add-player-select="${registration.id}" aria-label="Pilih pemain tambahan">
+              <option value="">Pilih pemain untuk ditambahkan</option>
+              ${available.map(player=>`<option value="${player.id}">${escapeHtml(player.name)} · #${escapeHtml(player.number??'-')} · ${Number(player.verified)===1?'Terverifikasi':'Belum terverifikasi'}</option>`).join('')}
+            </select>
+            <button type="button" class="mini-btn" data-lineup-add data-registration-id="${registration.id}">Tambah pemain</button>
+          </div>`:'';
+        })()}
+        <button type="button" class="mini-btn team-registration-save-lineup" data-lineup-save="${registration.id}">Simpan lineup</button>
       </details>`:'<p class="team-registration-no-roster">Roster belum tersedia.</p>';
       const teamLogo=registration.logo_name
         ? `<img src="/team-logos/${encodeURIComponent(registration.logo_name)}" alt="Logo ${escapeHtml(registration.team_name)}">`
@@ -1083,6 +1104,61 @@
     }
   });
   $('#teamEventRegistrationCards').addEventListener('click',async event=>{
+    const sortButton=event.target.closest('[data-lineup-sort]');
+    if(sortButton){
+      const registrationId=Number(sortButton.dataset.registrationId);
+      const index=Number(sortButton.dataset.playerIndex);
+      const lineup=state.registrationLineups[registrationId]||[];
+      const target=sortButton.dataset.lineupSort==='up'?index-1:index+1;
+      if(target>=0&&target<lineup.length){
+        [lineup[index],lineup[target]]=[lineup[target],lineup[index]];
+        renderTeamEventRegistrationQueue();
+      }
+      return;
+    }
+    const removeButton=event.target.closest('[data-lineup-remove]');
+    if(removeButton){
+      const registrationId=Number(removeButton.dataset.registrationId);
+      const lineup=state.registrationLineups[registrationId]||[];
+      if(lineup.length>1){
+        lineup.splice(Number(removeButton.dataset.playerIndex),1);
+        renderTeamEventRegistrationQueue();
+      }
+      return;
+    }
+    const addButton=event.target.closest('[data-lineup-add]');
+    if(addButton){
+      const registrationId=Number(addButton.dataset.registrationId);
+      const select=$(`[data-add-player-select="${registrationId}"]`);
+      const playerId=Number(select?.value);
+      if(!playerId)return;
+      const player=(state.team_players||[]).find(item=>Number(item.id)===playerId);
+      if(!player)return;
+      const lineup=state.registrationLineups[registrationId]||[];
+      lineup.push({
+        team_account_player_id:player.id,name:player.name,number:player.number,position:player.position,
+        birth_place:player.birth_place,birth_date:player.birth_date,photo:player.photo_name,verified:Number(player.verified)===1
+      });
+      renderTeamEventRegistrationQueue();
+      return;
+    }
+    const saveButton=event.target.closest('[data-lineup-save]');
+    if(saveButton){
+      const registrationId=Number(saveButton.dataset.lineupSave);
+      const lineup=state.registrationLineups[registrationId]||[];
+      saveButton.disabled=true;
+      try{
+        await api(`/api/admin/participant-registrations/${registrationId}/lineup`,{
+          method:'PUT',body:json({player_ids:lineup.map(player=>Number(player.team_account_player_id||player.id)).filter(Number.isInteger)})
+        });
+        await refreshData();
+        msg('#teamEventRegistrationReviewMessage','Lineup pendaftaran berhasil disimpan.');
+      }catch(error){
+        saveButton.disabled=false;
+        msg('#teamEventRegistrationReviewMessage',error.message,true);
+      }
+      return;
+    }
     const button=event.target.closest('[data-review-team-registration]');
     if(!button) return;
     const registration=state.participant_registrations.find(item=>item.id===Number(button.dataset.reviewTeamRegistration));
