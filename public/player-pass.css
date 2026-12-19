@@ -89,6 +89,7 @@
 .digital-pass-team span,.digital-pass-details span,.digital-pass-code span{color:#c6b789;font-size:7px;font-weight:900;letter-spacing:1.4px}
 .digital-pass-team strong{color:#f5e6b9;font:800 16px/1.1 "Saira Condensed",sans-serif;overflow-wrap:anywhere;text-transform:uppercase}
 .digital-pass-details{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.digital-pass-details.staff{grid-template-columns:1fr}
 .digital-pass-details>div{display:grid;gap:4px;padding:9px 10px;border:1px solid rgba(232,195,107,.25);border-radius:6px;background:rgba(255,255,255,.025)}
 .digital-pass-details strong{color:#f0d47c;font:800 14px/1.1 "Saira Condensed",sans-serif;overflow-wrap:anywhere;text-transform:uppercase}
 .digital-pass-categories{display:grid;gap:5px;margin-top:9px}

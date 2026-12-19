@@ -106,6 +106,10 @@
     $('#passRole').textContent=roleName(member.member_type);
     $('#passName').textContent=member.member_name;
     $('#passTeam').textContent=member.team_name;
+    const isStaff=member.member_type==='coach'||member.member_type==='official';
+    $('#passPositionLabel').textContent=isStaff?'JABATAN':'POSITION';
+    $('#passNumberDetail').hidden=isStaff;
+    $('#passDetails').classList.toggle('staff',isStaff);
     $('#passPosition').textContent=member.position?.trim()||'—';
     $('#passCode').textContent=member.member_code;
     const categories=$('#passCategories');
@@ -247,16 +251,19 @@
       ctx.fillStyle='rgba(255,255,255,.025)';
       ctx.strokeStyle='rgba(232,195,107,.25)';
       ctx.lineWidth=2;
-      roundRect(ctx,530,414,300,74,8); ctx.fill(); ctx.stroke();
-      roundRect(ctx,845,414,300,74,8); ctx.fill(); ctx.stroke();
+      const isStaff=member.member_type==='coach'||member.member_type==='official';
+      roundRect(ctx,530,414,isStaff?615:300,74,8); ctx.fill(); ctx.stroke();
+      if(!isStaff) {
+        roundRect(ctx,845,414,300,74,8); ctx.fill(); ctx.stroke();
+      }
       ctx.fillStyle='#c6b789';
       ctx.font='900 12px Arial';
-      ctx.fillText('POSITION',548,438);
-      ctx.fillText('JERSEY NO.',863,438);
+      ctx.fillText(isStaff?'JABATAN':'POSITION',548,438);
+      if(!isStaff) ctx.fillText('JERSEY NO.',863,438);
       ctx.fillStyle='#f0d47c';
       ctx.font='800 23px Saira Condensed, Arial';
       ctx.fillText(String(member.position||'—').toUpperCase().slice(0,18),548,470);
-      ctx.fillText(member.jersey_number===null||member.jersey_number===undefined?'—':`#${member.jersey_number}`,863,470);
+      if(!isStaff) ctx.fillText(member.jersey_number===null||member.jersey_number===undefined?'—':`#${member.jersey_number}`,863,470);
 
       ctx.fillStyle='#c6b789';
       ctx.font='900 12px Arial';
