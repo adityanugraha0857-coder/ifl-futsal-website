@@ -4255,7 +4255,7 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
     })();
       if (status === 'approved') {
         syncIflPassMembers();
-        activateApprovedStaffPassCards(approvedSubmissionId);
+        activateApprovedRosterPassCards(approvedSubmissionId);
       }
   } catch (error) {
     return next(error);
@@ -5278,13 +5278,39 @@ function passMemberSourceIsValid(member) {
   }
   return member.source_type === 'manual';
 }
-function activateApprovedStaffPassCards(submissionId) {
+function activateApprovedRosterPassCards(submissionId) {
   if (!Number.isInteger(submissionId) || submissionId < 1) return;
   const submission = db.prepare(`SELECT rs.event_team_id,et.team_account_id
     FROM team_roster_submissions rs
     JOIN event_teams et ON et.id=rs.event_team_id
     WHERE rs.id=?`).get(submissionId);
   if (!submission?.team_account_id) return;
+  const playerRows = db.prepare(`SELECT team_account_player_id,player_name,jersey_number
+    FROM team_roster_players WHERE submission_id=?`).all(submissionId);
+  for (const rosterPlayer of playerRows) {
+    let playerId = Number(rosterPlayer.team_account_player_id);
+    if (!Number.isInteger(playerId) || playerId < 1) {
+      playerId = db.prepare(`SELECT id FROM team_account_players
+        WHERE team_account_id=? AND LOWER(TRIM(player_name))=LOWER(TRIM(?)) AND jersey_number=?
+        ORDER BY id LIMIT 1`).get(
+          submission.team_account_id,
+          rosterPlayer.player_name,
+          rosterPlayer.jersey_number
+        )?.id;
+    }
+    playerId = Number(playerId);
+    if (!Number.isInteger(playerId) || playerId < 1) continue;
+    const member = db.prepare(`SELECT id FROM ifl_members
+      WHERE source_type='team_player' AND source_id=?`).get(playerId);
+    if (!member) continue;
+    db.prepare(`UPDATE ifl_members SET status='active',updated_at=CURRENT_TIMESTAMP WHERE id=?`).run(member.id);
+    const card = db.prepare('SELECT member_id FROM ifl_member_cards WHERE member_id=?').get(member.id);
+    if (card) {
+      db.prepare('UPDATE ifl_member_cards SET card_enabled=1 WHERE member_id=?').run(member.id);
+    } else {
+      issueIflPassCard(member.id);
+    }
+  }
   const staffRows = db.prepare(`SELECT team_account_staff_id,staff_name,role
     FROM team_roster_staff WHERE submission_id=?`).all(submissionId);
   for (const rosterStaff of staffRows) {
@@ -5919,7 +5945,13 @@ app.use((err, req, res, next) => {
 });
 
 clearLinkRegistrationData()
-  .then(() => app.listen(PORT, () => console.log(`IFL Event website aktif di http://localhost:${PORT}`)))
+  .then(() => {
+    syncIflPassMembers();
+    const approvedSubmissions = db.prepare(`SELECT id FROM team_roster_submissions
+      WHERE status='approved' ORDER BY id`).all();
+    approvedSubmissions.forEach(submission => activateApprovedRosterPassCards(submission.id));
+    app.listen(PORT, () => console.log(`IFL Event website aktif di http://localhost:${PORT}`));
+  })
   .catch(error => {
     console.error('Gagal menghapus data pendaftaran tim lewat link:', error);
     process.exit(1);
