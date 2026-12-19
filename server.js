@@ -2046,6 +2046,8 @@ app.post('/api/voting/payments', requireVoter, votingPurchaseLimiter, async (req
             })
           : [];
         console.error('Respons charge Midtrans tidak dikenali:', {
+          status_code: gatewayPayment.status_code,
+          status_message: gatewayPayment.status_message,
           order_id_match: gatewayPayment.order_id === orderId,
           payment_type: gatewayPayment.payment_type,
           gross_amount: gatewayPayment.gross_amount,
