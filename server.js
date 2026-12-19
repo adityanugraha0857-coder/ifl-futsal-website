@@ -5128,7 +5128,7 @@ function syncIflPassMembers() {
   ON CONFLICT(source_type,source_id) DO UPDATE SET
     member_type=excluded.member_type,member_name=excluded.member_name,
     team_name=excluded.team_name,team_account_id=excluded.team_account_id,
-    jersey_number=excluded.jersey_number,position=excluded.position,
+    jersey_number=excluded.jersey_number,position=excluded.position,status='active',
     photo_name=excluded.photo_name,updated_at=CURRENT_TIMESTAMP`);
   const issuedCards = {};
   const newAccounts = {};
