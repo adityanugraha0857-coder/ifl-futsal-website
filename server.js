@@ -95,6 +95,7 @@ db.exec(`
     team_name TEXT NOT NULL UNIQUE COLLATE NOCASE,
     team_type TEXT NOT NULL DEFAULT 'Club',
     logo_name TEXT,
+    player_edit_allowed INTEGER NOT NULL DEFAULT 0,
     auth_version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
@@ -495,6 +496,7 @@ const teamAccountColumns = new Set(db.pragma('table_info(team_accounts)').map(co
 if (!teamAccountColumns.has('email')) db.exec('ALTER TABLE team_accounts ADD COLUMN email TEXT COLLATE NOCASE');
 if (!teamAccountColumns.has('auth_version')) db.exec('ALTER TABLE team_accounts ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1');
 if (!teamAccountColumns.has('team_type')) db.exec("ALTER TABLE team_accounts ADD COLUMN team_type TEXT NOT NULL DEFAULT 'Club'");
+if (!teamAccountColumns.has('player_edit_allowed')) db.exec('ALTER TABLE team_accounts ADD COLUMN player_edit_allowed INTEGER NOT NULL DEFAULT 0');
 db.exec("UPDATE team_accounts SET team_type='Club' WHERE team_type='Klub'");
 db.exec("UPDATE team_accounts SET team_type='Student' WHERE team_type='Sekolah'");
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS team_accounts_email_idx
@@ -2323,7 +2325,7 @@ app.post('/api/team/login', loginLimiter, (req, res, next) => {
   });
 });
 app.get('/api/team/me', requireTeam, (req, res) => {
-  const team = db.prepare('SELECT id,username,team_name,team_type,logo_name,created_at FROM team_accounts WHERE id=?')
+  const team = db.prepare('SELECT id,username,team_name,team_type,logo_name,player_edit_allowed,created_at FROM team_accounts WHERE id=?')
     .get(req.session.teamAccountId);
   if (!team) return apiError(res, 'Akun tim tidak ditemukan.', 404);
   const players = db.prepare(`SELECT id,player_name AS name,jersey_number AS number,position,
@@ -2827,21 +2829,33 @@ app.put('/api/team/players/:id', requireTeam, (req, res) => {
     WHERE id=? AND team_account_id=?`).get(id, teamId);
   if (!player) return apiError(res, 'Pemain tidak ditemukan.', 404);
   if (Number(player.verified) === 1) {
-    const unchanged = String(player.player_name) === name &&
-      String(player.position) === position &&
-      String(player.birth_place) === birthPlace &&
-      String(player.birth_date) === birthDate &&
-      String(player.nik) === nik;
-    if (!unchanged) {
-      return apiError(res, 'Pemain terverifikasi hanya dapat mengubah nomor punggung.', 409);
+    const permission = db.prepare('SELECT player_edit_allowed FROM team_accounts WHERE id=?').get(teamId)?.player_edit_allowed;
+    if (!Number(permission)) {
+      const unchanged = String(player.player_name) === name &&
+        String(player.position) === position &&
+        String(player.birth_place) === birthPlace &&
+        String(player.birth_date) === birthDate &&
+        String(player.nik) === nik;
+      if (!unchanged) {
+        return apiError(res, 'Pemain terverifikasi hanya dapat mengubah nomor punggung.', 409);
+      }
+      db.prepare(`UPDATE team_account_players SET jersey_number=? WHERE id=? AND team_account_id=? AND verified=1`)
+        .run(number, id, teamId);
+      syncIflPassMembers();
+      return res.json({
+        id, name: player.player_name, number, position: player.position,
+        birth_place: player.birth_place, birth_date: player.birth_date,
+        nik: player.nik, photo_name: player.photo_name, verified: 1,
+        verified_at: player.verified_at || null
+      });
     }
-    db.prepare(`UPDATE team_account_players SET jersey_number=? WHERE id=? AND team_account_id=? AND verified=1`)
-      .run(number, id, teamId);
+    db.prepare(`UPDATE team_account_players SET player_name=?,jersey_number=?,position=?,
+        birth_place=?,birth_date=?,nik=? WHERE id=? AND team_account_id=? AND verified=1`)
+      .run(name, number, position, birthPlace, birthDate, nik, id, teamId);
     syncIflPassMembers();
     return res.json({
-      id, name: player.player_name, number, position: player.position,
-      birth_place: player.birth_place, birth_date: player.birth_date,
-      nik: player.nik, photo_name: player.photo_name, verified: 1,
+      id, name, number, position, birth_place: birthPlace, birth_date: birthDate,
+      nik, photo_name: player.photo_name, verified: 1,
       verified_at: player.verified_at || null
     });
   }
@@ -2876,11 +2890,14 @@ app.put('/api/team/players/:id/photo', requireTeam, rosterPhotoLimiter, express.
   const player = db.prepare('SELECT photo_name,verified FROM team_account_players WHERE id=? AND team_account_id=?')
     .get(id, req.session.teamAccountId);
   if (!player) return apiError(res, 'Pemain tidak ditemukan.', 404);
-  if (player.verified) return apiError(res, 'Pemain sudah terverifikasi admin dan tidak dapat diubah.', 409);
+  const permission = db.prepare('SELECT player_edit_allowed FROM team_accounts WHERE id=?').get(req.session.teamAccountId)?.player_edit_allowed;
+  if (player.verified && !Number(permission)) {
+    return apiError(res, 'Pemain sudah terverifikasi admin dan tidak dapat diubah.', 409);
+  }
   const filename = `${randomUUID()}.${image.extension}`;
   try {
     await fs.promises.writeFile(path.join(TEAM_LOGOS_DIR, filename), req.body, { flag: 'wx' });
-    const update = db.prepare('UPDATE team_account_players SET photo_name=? WHERE id=? AND team_account_id=? AND verified=0')
+    const update = db.prepare('UPDATE team_account_players SET photo_name=? WHERE id=? AND team_account_id=?')
       .run(filename, id, req.session.teamAccountId);
     if (!update.changes) {
       await removeStoredLogo(filename);
@@ -3026,7 +3043,7 @@ app.get('/api/admin/team-players', requireAdmin, (req, res) => {
 });
 app.get('/api/admin/teams', requireAdmin, (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const teams = db.prepare(`SELECT id,team_name,team_type,logo_name,username,created_at
+  const teams = db.prepare(`SELECT id,team_name,team_type,logo_name,username,player_edit_allowed,created_at
     FROM team_accounts ORDER BY team_name COLLATE NOCASE`).all();
   const players = db.prepare(`SELECT id,team_account_id,player_name AS name,jersey_number AS number,
     position,birth_place,birth_date,nik,photo_name,verified,verified_at,created_at
@@ -3040,6 +3057,15 @@ app.get('/api/admin/teams', requireAdmin, (req, res) => {
       staff: staff.filter(member => member.team_account_id === team.id)
     }))
   });
+});
+app.put('/api/admin/teams/:id/player-edit-permission', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID tim tidak valid.');
+  if (typeof req.body?.allowed !== 'boolean') return apiError(res, 'Izin edit pemain tidak valid.');
+  const update = db.prepare('UPDATE team_accounts SET player_edit_allowed=? WHERE id=?')
+    .run(req.body.allowed ? 1 : 0, id);
+  if (!update.changes) return apiError(res, 'Akun tim tidak ditemukan.', 404);
+  res.json({ ok: true, player_edit_allowed: req.body.allowed ? 1 : 0 });
 });
 app.post('/api/admin/teams', requireAdmin, (req, res) => {
   const rawTeamName = String(req.body?.team_name ?? '').trim();

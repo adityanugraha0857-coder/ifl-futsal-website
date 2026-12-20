@@ -380,12 +380,18 @@
       const logo=team.logo_name
         ? `<img src="/team-logos/${encodeURIComponent(team.logo_name)}" alt="Logo ${escapeHtml(team.team_name)}">`
         : '<span class="admin-team-logo-empty">TIM</span>';
-      return `<button class="admin-team-card" type="button" data-open-team="${team.id}">
+      const editAllowed=Number(team.player_edit_allowed)===1;
+      return `<article class="admin-team-card">
+        <button class="admin-team-edit-toggle${editAllowed?' is-active':''}" type="button" data-team-player-edit="${team.id}" data-allowed="${editAllowed?'true':'false'}" aria-pressed="${editAllowed}">
+          ${editAllowed?'IZIN EDIT AKTIF':'IZIN EDIT'}
+        </button>
+        <button class="admin-team-card-main" type="button" data-open-team="${team.id}">
         <span class="admin-team-logo">${logo}</span>
         <span class="admin-team-card-info"><b>${escapeHtml(team.team_name)}</b><small>${escapeHtml(team.team_type === 'Klub' ? 'Club' : team.team_type === 'Sekolah' ? 'Student' : (team.team_type || 'Club'))} · Username ${escapeHtml(team.username)}</small></span>
         <span class="admin-team-counts"><b>${team.players.length} PEMAIN</b><b>${team.staff.length} STAF</b>${unverified?`<em>${unverified} BELUM VERIF</em>`:''}</span>
         <span class="admin-team-open">BUKA <b>↗</b></span>
-      </button>`;
+        </button>
+      </article>`;
     }).join(''):(teams.length
       ?'<p class="password-hint admin-team-search-empty">Nama tim tidak ditemukan.</p>'
       :'<p class="password-hint">Belum ada tim yang memiliki akun.</p>');
@@ -1203,6 +1209,17 @@
     renderSelectedTeam();
   });
   $('#adminTeamGrid').addEventListener('click',event=>{
+    const permissionToggle=event.target.closest('[data-team-player-edit]');
+    if(permissionToggle){
+      event.preventDefault(); event.stopPropagation();
+      const allowed=permissionToggle.dataset.allowed==='true';
+      permissionToggle.disabled=true;
+      api(`/api/admin/teams/${permissionToggle.dataset.teamPlayerEdit}/player-edit-permission`,{
+        method:'PUT',body:json({allowed:!allowed})
+      }).then(()=>refreshData()).catch(error=>msg('#teamPlayerMessage',error.message,true))
+        .finally(()=>{permissionToggle.disabled=false;});
+      return;
+    }
     const card=event.target.closest('[data-open-team]');
     if(!card) return;
     state.selectedTeamId=Number(card.dataset.openTeam);

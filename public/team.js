@@ -330,10 +330,11 @@
   }
   function renderProfilePlayer(player) {
     const verified = Boolean(Number(player.verified));
+    const editAllowed = Boolean(Number(state.team?.player_edit_allowed));
     const photo = player.photo_name
       ? `<img src="/api/team/players/${player.id}/photo" alt="Foto ${escapeHtml(player.name)}" loading="lazy">`
       : '<span class="member-no-photo">PEMAIN</span>';
-    const editButton = `<button type="button" data-profile-edit-player="${player.id}">${verified ? 'UBAH NOMOR' : 'EDIT'}</button>`;
+    const editButton = `<button type="button" data-profile-edit-player="${player.id}">${verified && !editAllowed ? 'UBAH NOMOR' : 'EDIT'}</button>`;
     return `<article class="member-card player-member-card team-directory-player team-profile-member-card">
       <button class="team-profile-member-main" type="button" data-profile-player-id="${player.id}" aria-label="Lihat profil ${escapeHtml(player.name)}">
         <div class="member-photo-wrap">
@@ -404,7 +405,8 @@
   }
   function renderPlayer(player, editable) {
     const verified = Boolean(Number(player.verified));
-    const canEdit = editable && !verified;
+    const editAllowed = Boolean(Number(state.team?.player_edit_allowed));
+    const canEdit = editable && (!verified || editAllowed);
     const photo = player.photo_name
       ? `<img class="team-player-photo" src="/api/team/players/${player.id}/photo" alt="Foto ${escapeHtml(player.name)}" loading="lazy">`
       : '<span class="team-player-photo-placeholder">FOTO<br>BELUM ADA</span>';
@@ -412,7 +414,7 @@
       ? `<label class="team-photo-upload">UNGGAH / GANTI FOTO<input type="file" data-player-photo="${player.id}" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"></label>`
       : '';
     const removeButton = editable
-      ? `<button class="mini-btn" type="button" data-edit-player="${player.id}" aria-label="${verified ? 'Ubah nomor punggung' : 'Edit'} ${escapeHtml(player.name)}">${verified ? 'UBAH NOMOR' : 'EDIT DATA'}</button>
+      ? `<button class="mini-btn" type="button" data-edit-player="${player.id}" aria-label="${verified && !editAllowed ? 'Ubah nomor punggung' : 'Edit'} ${escapeHtml(player.name)}">${verified && !editAllowed ? 'UBAH NOMOR' : 'EDIT DATA'}</button>
         <button class="mini-btn delete" type="button" data-delete-player="${player.id}" aria-label="Hapus ${escapeHtml(player.name)}">HAPUS PEMAIN</button>`
       : '';
     const birthDate = player.birth_date
@@ -454,6 +456,8 @@
   }
   function preparePlayerEdit(player) {
     const verified = Number(player.verified) === 1;
+    const editAllowed = Boolean(Number(state.team?.player_edit_allowed));
+    const fullyEditable = !verified || editAllowed;
     $('#playerEditId').value = String(player.id);
     $('#playerName').value = player.name;
     $('#playerNumber').value = player.number;
@@ -462,13 +466,15 @@
     $('#playerBirthDate').value = player.birth_date;
     $('#playerNik').value = player.nik;
     ['playerName','playerPosition','playerBirthPlace','playerBirthDate','playerNik','playerPhoto'].forEach(id => {
-      $(`#${id}`).disabled = verified;
+      $(`#${id}`).disabled = !fullyEditable;
     });
     $('#playerPhoto').required = false;
-    $('#playerPhotoHint').textContent = verified
+    $('#playerPhotoHint').textContent = verified && !editAllowed
       ? 'Pemain terverifikasi: hanya nomor punggung yang dapat diubah.'
-      : 'Opsional saat edit. Jika tidak memilih foto baru, foto saat ini tetap digunakan.';
-    $('#playerSubmitButton').textContent = verified ? 'SIMPAN NOMOR PUNGGUNG' : 'SIMPAN PERUBAHAN';
+      : verified && editAllowed
+        ? 'Izin edit aktif: data pemain dan foto dapat diperbarui.'
+        : 'Opsional saat edit. Jika tidak memilih foto baru, foto saat ini tetap digunakan.';
+    $('#playerSubmitButton').textContent = verified && !editAllowed ? 'SIMPAN NOMOR PUNGGUNG' : 'SIMPAN PERUBAHAN';
     $('#cancelPlayerEdit').hidden = false;
   }
   function resetPlayerEditFields() {
@@ -748,7 +754,9 @@
       $('#cancelPlayerEdit').hidden = true;
       const editedPlayer = editId ? state.team.players.find(player => player.id === result.id) : null;
       message('#playerMessage', editId
-        ? (Number(editedPlayer?.verified) === 1 ? 'Nomor punggung pemain berhasil diperbarui.' : 'Data pemain berhasil diperbarui dan menunggu verifikasi admin.')
+        ? (Number(editedPlayer?.verified) === 1
+          ? (Number(state.team?.player_edit_allowed) === 1 ? 'Data pemain terverifikasi berhasil diperbarui.' : 'Nomor punggung pemain berhasil diperbarui.')
+          : 'Data pemain berhasil diperbarui dan menunggu verifikasi admin.')
         : 'Pemain berhasil ditambahkan dan menunggu verifikasi admin.');
       if (file) {
         try {
