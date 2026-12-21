@@ -87,6 +87,8 @@
 .admin-team-edit-toggle{position:absolute;z-index:2;top:8px;right:8px;padding:5px 8px;border:1px solid #574a30;border-radius:999px;background:#11110f;color:#cfc7b4;font:800 8px var(--display);letter-spacing:.5px;cursor:pointer}
 .admin-team-edit-toggle.is-active{border-color:#67a66f;background:#17351d;color:#aee0b4}
 .admin-team-edit-toggle:disabled{opacity:.55;cursor:wait}
+.admin-team-logo-download{position:absolute;z-index:2;top:8px;left:8px;padding:5px 8px;border:1px solid #574a30;border-radius:999px;background:#11110f;color:var(--gold);font:800 8px var(--display);letter-spacing:.5px;text-decoration:none}
+.admin-team-logo-download:hover{border-color:var(--gold);background:#1b1811}
 .admin-team-logo,.admin-team-detail-logo{display:grid;width:62px;height:62px;place-items:center;overflow:hidden;border:1px solid #574a30;border-radius:12px;background:#090908}
 .admin-team-logo img,.admin-team-detail-logo img{width:100%;height:100%;object-fit:contain;padding:5px}
 .admin-team-logo-empty{color:var(--gold);font:900 16px var(--display)}
@@ -105,6 +107,8 @@
 .admin-team-detail-heading .eyebrow{margin:0 0 4px}
 .admin-team-detail-heading h2{margin:0;font-size:30px!important}
 .admin-team-detail-heading h2:before{display:none}
+.admin-team-detail-logo-download,.admin-account-logo-download{display:inline-flex;width:max-content;margin-top:8px;align-items:center;justify-content:center;text-decoration:none}
+.admin-account-logo-download{margin:2px 0 10px}
 .admin-team-detail-heading small{color:#999283}
 .admin-team-roster-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.7fr);gap:14px}
 .admin-roster-list{display:grid;gap:8px}

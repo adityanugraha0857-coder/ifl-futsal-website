@@ -385,6 +385,7 @@
         <button class="admin-team-edit-toggle${editAllowed?' is-active':''}" type="button" data-team-player-edit="${team.id}" data-allowed="${editAllowed?'true':'false'}" aria-pressed="${editAllowed}">
           ${editAllowed?'IZIN EDIT AKTIF':'IZIN EDIT'}
         </button>
+        ${team.logo_name?`<a class="admin-team-logo-download" href="/api/admin/team-logos/${encodeURIComponent(team.logo_name)}/download" title="Unduh logo ${escapeHtml(team.team_name)}">UNDUH LOGO ↓</a>`:''}
         <button class="admin-team-card-main" type="button" data-open-team="${team.id}">
         <span class="admin-team-logo">${logo}</span>
         <span class="admin-team-card-info"><b>${escapeHtml(team.team_name)}</b><small>${escapeHtml(team.team_type === 'Klub' ? 'Club' : team.team_type === 'Sekolah' ? 'Student' : (team.team_type || 'Club'))} · Username ${escapeHtml(team.username)}</small></span>
@@ -417,6 +418,7 @@
         </summary>
         <div class="admin-account-details">
           <small class="password-hint">Akun dibuat ${escapeHtml(fmtDate(team.created_at?.slice(0,10)))}</small>
+          ${team.logo_name?`<a class="mini-btn admin-account-logo-download" href="/api/admin/team-logos/${encodeURIComponent(team.logo_name)}/download">UNDUH LOGO TIM ↓</a>`:''}
           <form class="admin-account-form" data-team-username-form data-team-id="${team.id}">
             <div class="form-field"><label>USERNAME LOGIN</label><input name="username" value="${escapeHtml(team.username)}" required maxlength="254" autocomplete="off"></div>
             <button class="mini-btn" type="submit">SIMPAN USERNAME</button>
@@ -459,7 +461,7 @@
       ? `<img src="/team-logos/${encodeURIComponent(team.logo_name)}" alt="Logo ${escapeHtml(team.team_name)}">`
       : '<span class="admin-team-logo-empty">TIM</span>';
     const teamType = team.team_type === 'Klub' ? 'Club' : team.team_type === 'Sekolah' ? 'Student' : (team.team_type || 'Club');
-    $('#adminTeamDetailHeading').innerHTML=`<span class="admin-team-detail-logo">${logo}</span><div><p class="eyebrow">${escapeHtml(teamType)} · ACCOUNT TIM</p><h2>${escapeHtml(team.team_name)}</h2><small>Username ${escapeHtml(team.username)}</small></div>`;
+    $('#adminTeamDetailHeading').innerHTML=`<span class="admin-team-detail-logo">${logo}</span><div><p class="eyebrow">${escapeHtml(teamType)} · ACCOUNT TIM</p><h2>${escapeHtml(team.team_name)}</h2><small>Username ${escapeHtml(team.username)}</small>${team.logo_name?`<a class="admin-team-detail-logo-download" href="/api/admin/team-logos/${encodeURIComponent(team.logo_name)}/download">UNDUH LOGO ↓</a>`:''}</div>`;
     const query=String(state.playerSearch||'').trim().toLocaleLowerCase('id-ID');
     const normalize=value=>String(value||'').toLocaleLowerCase('id-ID');
     const players=!query?team.players:team.players.filter(player=>normalize(player.name).includes(query));
