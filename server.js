@@ -5462,20 +5462,15 @@ function passMemberCategories(member) {
       categories.set(categoryKey,category.trim());
     }
   };
-  const registrations = db.prepare(`SELECT r.event_category
-    FROM participant_registrations r
-    WHERE r.status='approved'
-      AND (r.team_account_id=? OR LOWER(TRIM(r.team_name))=LOWER(TRIM(?)))
-      AND TRIM(r.event_category)<>''
-    ORDER BY r.event_id,r.id`).all(member.team_account_id,member.team_name);
-  for (const registration of registrations) {
-    addCategory(registration.event_category);
-  }
-  const teams = db.prepare(`SELECT t.event_category
-    FROM event_teams t
-    WHERE (t.team_account_id=? OR LOWER(TRIM(t.team_name))=LOWER(TRIM(?)))
-      AND TRIM(t.event_category)<>''
-    ORDER BY t.event_id,t.id`).all(member.team_account_id,member.team_name);
+  const teams = member.team_account_id
+    ? db.prepare(`SELECT t.event_category
+        FROM event_teams t
+        WHERE t.team_account_id=? AND TRIM(t.event_category)<> ''
+        ORDER BY t.event_id,t.id`).all(member.team_account_id)
+    : db.prepare(`SELECT t.event_category
+        FROM event_teams t
+        WHERE LOWER(TRIM(t.team_name))=LOWER(TRIM(?)) AND TRIM(t.event_category)<> ''
+        ORDER BY t.event_id,t.id`).all(member.team_name);
   for (const team of teams) {
     addCategory(team.event_category);
   }
