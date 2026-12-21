@@ -857,6 +857,43 @@ test('stores group results, creates a bracket, and advances winners automaticall
       'Pemain Setelah Edit', 'Pemain Tambahan'
     ]);
     assert.equal(managedRoster.participants[0].staff.length, 1);
+    const managedRosterData = await request('/api/admin/data');
+    const managedTeam = managedRosterData.event_teams.find(team => team.id === approvedRegistration.event_team_id);
+    assert.ok(managedTeam);
+    assert.ok(managedTeam.staff[0].id);
+
+    const duplicateTeamDb = new Database(path.join(dataDir, 'ifl-events.sqlite'));
+    const duplicateTeamId = Number(duplicateTeamDb.prepare(`INSERT INTO event_teams(
+      event_id,team_name,logo_name,event_category,sort_order
+    ) VALUES(?,?,?,?,?)`).run(
+      rosterEvent.id, managedTeam.team_name, managedTeam.logo_name, managedTeam.event_category, 100
+    ).lastInsertRowid);
+    duplicateTeamDb.close();
+    const duplicateRosterUpdate = await request(`/api/admin/event-teams/${duplicateTeamId}/roster`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        team_name: managedTeam.team_name,
+        event_category: managedTeam.event_category,
+        players: [{ name: 'Pemain Tim Duplikat', number: 7, position: 'Pivot' }],
+        staff: []
+      })
+    });
+    assert.equal(duplicateRosterUpdate.ok, true);
+    let updatedParticipants = (await request('/api/admin/data')).event_teams;
+    assert.deepEqual(updatedParticipants.find(team => team.id === duplicateTeamId).players.map(player => player.name), [
+      'Pemain Tim Duplikat'
+    ]);
+    assert.deepEqual(updatedParticipants.find(team => team.id === managedTeam.id).players.map(player => player.name), [
+      'Pemain Setelah Edit', 'Pemain Tambahan'
+    ]);
+    await request(`/api/admin/event-teams/${duplicateTeamId}`, { method: 'DELETE' });
+    updatedParticipants = (await request('/api/admin/data')).event_teams;
+    assert.ok(updatedParticipants.some(team => team.id === managedTeam.id));
+    assert.ok(!updatedParticipants.some(team => team.id === duplicateTeamId));
+    assert.equal(
+      (await request('/api/admin/data')).participant_registrations.find(item => item.id === rosterRegistration.registration_id).event_team_id,
+      managedTeam.id
+    );
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       const exited = once(child, 'exit');

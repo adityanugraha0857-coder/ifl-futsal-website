@@ -4,7 +4,7 @@
   const $$ = s => [...document.querySelectorAll(s)];
   const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtDate = v => { if(!v) return '—'; const d=new Date(`${v}T00:00:00`); return Number.isNaN(d.getTime())?v:new Intl.DateTimeFormat('id-ID',{day:'2-digit',month:'short',year:'numeric'}).format(d); };
-  const state = { events: [], matches: [], sponsors: [], team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '', registrationLineups: {}, approvedTeamSearch: '', approvedPlayerSearch: '', selectedApprovedRegistrationId: null };
+  const state = { events: [], matches: [], sponsors: [], team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '', registrationLineups: {}, approvedTeamSearch: '', approvedPlayerSearch: '', selectedApprovedTeamId: null };
   const matchFilters = { event: 'all', category: 'all', date: 'all' };
   const logoPreviewUrls = { home: '', away: '' };
   let eventCategoryBirthYearMinimums = {};
@@ -362,16 +362,17 @@
     renderApprovedTeamRegistrationCards();
   }
   function renderApprovedTeamRegistrationCards() {
-    const registrations=state.participant_registrations
-      .filter(registration=>registration.status==='approved')
-      .sort((a,b)=>String(a.event_title||'Event dihapus').localeCompare(String(b.event_title||'Event dihapus'),'id')||
-        String(a.team_name||'').localeCompare(String(b.team_name||''),'id'));
-    let selected=registrations.find(registration=>registration.id===state.selectedApprovedRegistrationId);
-    if(state.selectedApprovedRegistrationId&&!selected) state.selectedApprovedRegistrationId=null;
+    const registrations=(state.event_teams||[]).map(team=>({
+      ...team,
+      event_title:state.events.find(event=>event.id===team.event_id)?.title||'Event dihapus'
+    })).sort((a,b)=>String(a.event_title).localeCompare(String(b.event_title),'id')||
+      String(a.team_name||'').localeCompare(String(b.team_name||''),'id')||a.id-b.id);
+    const selected=registrations.find(team=>team.id===state.selectedApprovedTeamId);
+    if(state.selectedApprovedTeamId&&!selected) state.selectedApprovedTeamId=null;
     if(selected) {
       $('#approvedTeamBrowser').hidden=true;
       $('#approvedTeamDetail').hidden=false;
-      const roster=selected.roster||{players:[],staff:[]};
+      const roster=selected;
       const categories=state.events.find(item=>item.id===selected.event_id)?.categories||[];
       const categoryOptions=categories
         .map(category=>`<option value="${escapeHtml(category)}"${category===selected.event_category?' selected':''}>${escapeHtml(category)}</option>`).join('');
@@ -429,26 +430,26 @@
     $('#approvedTeamBrowser').hidden=false;
     $('#approvedTeamDetail').hidden=true;
     const query=String(state.approvedTeamSearch||'').trim().toLocaleLowerCase('id-ID');
-    const filtered=registrations.filter(registration=>
-      !query||String(registration.team_name||'').toLocaleLowerCase('id-ID').includes(query));
+    const filtered=registrations.filter(team=>
+      !query||String(team.team_name||'').toLocaleLowerCase('id-ID').includes(query));
     const groups=new Map();
-    for(const registration of filtered) {
-      const eventId=String(registration.event_id??'unknown');
+    for(const team of filtered) {
+      const eventId=String(team.event_id??'unknown');
       if(!groups.has(eventId)) groups.set(eventId,[]);
-      groups.get(eventId).push(registration);
+      groups.get(eventId).push(team);
     }
     $('#approvedTeamRegistrationCards').innerHTML=groups.size?[...groups.values()].map(eventRegistrations=>{
       const eventTitle=eventRegistrations[0].event_title||'Event dihapus';
-      const cards=eventRegistrations.map(registration=>{
-        const players=registration.roster?.players||[];
-        const staff=registration.roster?.staff||[];
-        const logo=registration.logo_name
-          ? `<img src="/team-logos/${encodeURIComponent(registration.logo_name)}" alt="Logo ${escapeHtml(registration.team_name)}" loading="lazy">`
-          : `<span class="admin-team-logo-empty">${escapeHtml(registration.team_name.trim().slice(0,2).toLocaleUpperCase('id-ID')||'T')}</span>`;
+      const cards=eventRegistrations.map(team=>{
+        const players=team.players||[];
+        const staff=team.staff||[];
+        const logo=team.logo_name
+          ? `<img src="/team-logos/${encodeURIComponent(team.logo_name)}" alt="Logo ${escapeHtml(team.team_name)}" loading="lazy">`
+          : `<span class="admin-team-logo-empty">${escapeHtml(team.team_name.trim().slice(0,2).toLocaleUpperCase('id-ID')||'T')}</span>`;
         return `<article class="admin-team-card approved-event-team-card">
-          <button class="admin-team-card-main" type="button" data-open-approved-team="${registration.id}" aria-label="Buka tim ${escapeHtml(registration.team_name)}">
+          <button class="admin-team-card-main" type="button" data-open-approved-team="${team.id}" aria-label="Buka tim ${escapeHtml(team.team_name)}">
             <span class="admin-team-logo">${logo}</span>
-            <span class="admin-team-card-info"><b>${escapeHtml(registration.team_name)}</b><small>${escapeHtml(registration.event_category||'Tanpa kategori')}</small></span>
+            <span class="admin-team-card-info"><b>${escapeHtml(team.team_name)}</b><small>${escapeHtml(team.event_category||'Tanpa kategori')}</small></span>
             <span class="admin-team-counts"><b>${players.length} PEMAIN</b><b>${staff.length} STAF</b></span>
             <span class="admin-team-open">BUKA <b>↗</b></span>
           </button>
@@ -1312,14 +1313,14 @@
   $('#approvedTeamRegistrationCards').addEventListener('click',event=>{
     const button=event.target.closest('[data-open-approved-team]');
     if(!button)return;
-    state.selectedApprovedRegistrationId=Number(button.dataset.openApprovedTeam);
+    state.selectedApprovedTeamId=Number(button.dataset.openApprovedTeam);
     state.approvedPlayerSearch='';
     $('#approvedPlayerSearch').value='';
     renderApprovedTeamRegistrationCards();
     $('#approvedTeamDetail').scrollIntoView({behavior:'smooth',block:'start'});
   });
   $('#closeApprovedTeamDetail').addEventListener('click',()=>{
-    state.selectedApprovedRegistrationId=null;
+    state.selectedApprovedTeamId=null;
     state.approvedPlayerSearch='';
     $('#approvedPlayerSearch').value='';
     renderApprovedTeamRegistrationCards();
@@ -1394,7 +1395,7 @@
       if(!registration||!confirm(`Hapus tim ${registration.team_name} dari event? Roster peserta juga akan dihapus.`))return;
       deleteButton.disabled=true;
       try{
-        await api(`/api/admin/participant-registrations/${registrationId}`,{method:'DELETE'});
+        await api(`/api/admin/event-teams/${registrationId}`,{method:'DELETE'});
         await refreshData();
         msg('#approvedTeamRegistrationMessage','Tim dan roster berhasil dihapus.');
       }catch(error){
@@ -1421,7 +1422,7 @@
     const submit=form.querySelector('[type="submit"]');
     submit.disabled=true;
     try{
-      await api(`/api/admin/participant-registrations/${form.dataset.approvedTeamForm}/roster`,{
+      await api(`/api/admin/event-teams/${form.dataset.approvedTeamForm}/roster`,{
         method:'PUT',
         body:json({
           team_name:form.elements.team_name.value,

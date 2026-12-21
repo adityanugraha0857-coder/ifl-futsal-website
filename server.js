@@ -211,6 +211,7 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     event_id INTEGER NOT NULL,
     team_account_id INTEGER REFERENCES team_accounts(id) ON DELETE CASCADE,
+    event_team_id INTEGER REFERENCES event_teams(id) ON DELETE SET NULL,
     team_name TEXT NOT NULL,
     logo_name TEXT NOT NULL,
     event_category TEXT NOT NULL DEFAULT '',
@@ -647,6 +648,42 @@ if (registrationColumns.has('roster_token')) db.exec('UPDATE participant_registr
 if (!registrationColumns.has('team_account_id')) {
   db.exec('ALTER TABLE participant_registrations ADD COLUMN team_account_id INTEGER REFERENCES team_accounts(id) ON DELETE CASCADE');
 }
+if (!registrationColumns.has('event_team_id')) {
+  db.exec('ALTER TABLE participant_registrations ADD COLUMN event_team_id INTEGER REFERENCES event_teams(id) ON DELETE SET NULL');
+}
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS participant_registrations_event_team_id_idx
+  ON participant_registrations(event_team_id) WHERE event_team_id IS NOT NULL`);
+const unlinkedApprovedRegistrations = db.prepare(`SELECT id,event_id,team_account_id,team_name,logo_name,event_category
+  FROM participant_registrations
+  WHERE status='approved' AND event_team_id IS NULL ORDER BY id`).all();
+const registrationsByTeamIdentity = new Map();
+for (const registration of unlinkedApprovedRegistrations) {
+  const identity = JSON.stringify([
+    registration.event_id,
+    registration.team_account_id,
+    registration.team_name,
+    registration.logo_name,
+    registration.event_category
+  ]);
+  if (!registrationsByTeamIdentity.has(identity)) registrationsByTeamIdentity.set(identity, []);
+  registrationsByTeamIdentity.get(identity).push(registration);
+}
+const linkRegistrationToTeam = db.prepare('UPDATE participant_registrations SET event_team_id=? WHERE id=? AND event_team_id IS NULL');
+for (const registrations of registrationsByTeamIdentity.values()) {
+  const registration = registrations[0];
+  const teams = db.prepare(`SELECT t.id FROM event_teams t
+    WHERE t.event_id=? AND t.team_account_id IS ? AND t.team_name=? AND t.logo_name=? AND t.event_category=?
+      AND NOT EXISTS (SELECT 1 FROM participant_registrations linked WHERE linked.event_team_id=t.id)
+    ORDER BY t.id`).all(
+    registration.event_id,
+    registration.team_account_id,
+    registration.team_name,
+    registration.logo_name,
+    registration.event_category
+  );
+  if (teams.length !== registrations.length) continue;
+  registrations.forEach((item, index) => linkRegistrationToTeam.run(teams[index].id, item.id));
+}
 db.exec('DROP INDEX IF EXISTS participant_registrations_account_event_idx');
 db.exec('DROP INDEX IF EXISTS participant_registrations_account_team_category_idx');
 if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='team_roster_links'").get()) {
@@ -889,6 +926,29 @@ function clearAppliedRoster(matchId, teamSide) {
 function clearAppliedRostersForTeam(teamId) {
   const sources = db.prepare('SELECT match_id,team_side FROM match_roster_sources WHERE event_team_id=?').all(teamId);
   for (const source of sources) clearAppliedRoster(source.match_id, source.team_side);
+}
+function resolveEventTeamForRegistration(registration) {
+  if (registration.event_team_id) {
+    return {
+      team: db.prepare('SELECT * FROM event_teams WHERE id=? AND event_id=?')
+        .get(registration.event_team_id, registration.event_id),
+      ambiguous: false
+    };
+  }
+  const candidates = db.prepare(`SELECT * FROM event_teams
+    WHERE event_id=? AND team_account_id IS ? AND team_name=? AND logo_name=? AND event_category=?
+      AND NOT EXISTS (SELECT 1 FROM participant_registrations linked WHERE linked.event_team_id=event_teams.id)
+    ORDER BY id`).all(
+    registration.event_id,
+    registration.team_account_id,
+    registration.team_name,
+    registration.logo_name,
+    registration.event_category
+  );
+  if (candidates.length !== 1) return { team: null, ambiguous: candidates.length > 1 };
+  db.prepare('UPDATE participant_registrations SET event_team_id=? WHERE id=? AND event_team_id IS NULL')
+    .run(candidates[0].id, registration.id);
+  return { team: candidates[0], ambiguous: false };
 }
 function parseCategories(value) {
   try {
@@ -1215,7 +1275,7 @@ function getPublicMatches(eventId = null) {
   }
   return [...matchById.values()];
 }
-function getPublicParticipants(eventId) {
+function getPublicParticipants(eventId, includeStaffIds = false) {
   const participants = db.prepare(`SELECT id,event_id,team_name AS name,logo_name AS logo,event_category,team_account_id
     FROM event_teams WHERE event_id=? ORDER BY event_category,sort_order,id`).all(eventId);
   const submissions = db.prepare(`SELECT s.id,s.event_team_id FROM team_roster_submissions s
@@ -1225,7 +1285,8 @@ function getPublicParticipants(eventId) {
   const players = db.prepare(`SELECT submission_id,id,team_account_player_id,player_name,jersey_number,position,
     birth_info,birth_place,birth_date,photo_name
     FROM team_roster_players ORDER BY sort_order,id`).all();
-  const staff = db.prepare(`SELECT submission_id,staff_name,role,position,photo_name
+  const staffIdColumn = includeStaffIds ? 'id,' : '';
+  const staff = db.prepare(`SELECT submission_id,${staffIdColumn}staff_name,role,position,photo_name
     FROM team_roster_staff ORDER BY sort_order,id`).all();
   const playersBySubmission = new Map();
   const staffBySubmission = new Map();
@@ -1241,6 +1302,7 @@ function getPublicParticipants(eventId) {
   for (const official of staff) {
     if (!staffBySubmission.has(official.submission_id)) staffBySubmission.set(official.submission_id, []);
     staffBySubmission.get(official.submission_id).push({
+      ...(includeStaffIds ? { id: official.id } : {}),
       name: official.staff_name, role: official.role,
       position: official.position, photo: official.photo_name
     });
@@ -2454,6 +2516,8 @@ app.post('/api/admin/event-team-registrations', requireAdmin, (req, res, next) =
         event_id,team_name,logo_name,event_category,sort_order,team_account_id
       ) VALUES(?,?,?,?,?,?)`).run(eventId, team.team_name, team.logo_name, eventCategory, sortOrder, teamId);
       const eventTeamId = Number(teamResult.lastInsertRowid);
+      db.prepare('UPDATE participant_registrations SET event_team_id=? WHERE id=?')
+        .run(eventTeamId, registrationId);
       const submission = db.prepare(`INSERT INTO team_roster_submissions(
         event_team_id,status,reviewed_at
       ) VALUES(?,'approved',CURRENT_TIMESTAMP)`).run(eventTeamId);
@@ -3481,7 +3545,7 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
     (b.match_date + b.match_time).localeCompare(a.match_date + a.match_time) || b.id - a.id
   );
   const event_teams_with_rosters = db.prepare('SELECT DISTINCT event_id FROM event_teams').all()
-    .flatMap(({ event_id }) => getPublicParticipants(event_id));
+    .flatMap(({ event_id }) => getPublicParticipants(event_id, true));
   const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(x => [x.key, x.value]));
   const sponsors = db.prepare('SELECT id,name,role,logo_name,link_url FROM sponsors ORDER BY id').all();
   const competition_configs = db.prepare('SELECT * FROM competition_configs ORDER BY event_id,event_category').all();
@@ -3491,9 +3555,7 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
     ORDER BY r.created_at DESC,r.id DESC`).all().map(registration => {
     let roster = null;
     if (registration.status === 'approved') {
-      const team = db.prepare(`SELECT id FROM event_teams
-        WHERE event_id=? AND team_name=? AND team_account_id IS ? AND event_category=?`)
-        .get(registration.event_id, registration.team_name, registration.team_account_id, registration.event_category);
+      const { team } = resolveEventTeamForRegistration(registration);
       const submission = team && db.prepare(`SELECT id FROM team_roster_submissions
         WHERE event_team_id=? AND status='approved' ORDER BY id DESC LIMIT 1`).get(team.id);
       if (submission) {
@@ -3906,31 +3968,55 @@ app.delete('/api/admin/events/:id/registration-link', requireAdmin, requireLinkR
   if (!result.changes) return apiError(res, 'Event tidak ditemukan.', 404);
   res.json({ ok: true });
 });
+async function deleteApprovedEventTeam(team) {
+  const linkedRegistrations = db.prepare('SELECT id,logo_name FROM participant_registrations WHERE event_team_id=?')
+    .all(team.id);
+  const registrationIds = linkedRegistrations.map(registration => registration.id);
+  const participantPhotos = registrationIds.length
+    ? db.prepare(`SELECT photo_name FROM participant_roster_photos
+      WHERE registration_id IN (${registrationIds.map(() => '?').join(',')})`).all(...registrationIds)
+    : [];
+  const rosterPhotos = [
+    ...db.prepare(`SELECT p.photo_name FROM team_roster_submissions s
+      JOIN team_roster_players p ON p.submission_id=s.id WHERE s.event_team_id=?`).all(team.id),
+    ...db.prepare(`SELECT staff.photo_name FROM team_roster_submissions s
+      JOIN team_roster_staff staff ON staff.submission_id=s.id WHERE s.event_team_id=?`).all(team.id),
+    ...participantPhotos
+  ].map(row => row.photo_name).filter(Boolean);
+  const logos = [...new Set([team.logo_name, ...linkedRegistrations.map(registration => registration.logo_name), ...rosterPhotos].filter(Boolean))];
+  const removeTeam = db.transaction(() => {
+    clearAppliedRostersForTeam(team.id);
+    db.prepare('DELETE FROM participant_registrations WHERE event_team_id=?').run(team.id);
+    db.prepare('DELETE FROM event_teams WHERE id=?').run(team.id);
+  });
+  removeTeam();
+  await Promise.all(logos.map(removeLogoIfUnused));
+}
+app.delete('/api/admin/event-teams/:id', requireAdmin, async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID tim event tidak valid.');
+  const team = db.prepare('SELECT * FROM event_teams WHERE id=?').get(id);
+  if (!team) return apiError(res, 'Tim peserta tidak ditemukan.', 404);
+  try {
+    await deleteApprovedEventTeam(team);
+  } catch (error) {
+    return next(error);
+  }
+  res.json({ ok: true });
+});
 app.delete('/api/admin/participant-registrations/:id', requireAdmin, async (req, res, next) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pendaftaran tidak valid.');
   const registration = db.prepare('SELECT * FROM participant_registrations WHERE id=?').get(id);
   if (!registration) return apiError(res, 'Pendaftaran tidak ditemukan.', 404);
   if (registration.status !== 'approved') return apiError(res, 'Hanya pendaftaran tim yang sudah disetujui yang dapat dihapus.', 409);
-  const team = db.prepare('SELECT id FROM event_teams WHERE event_id=? AND team_name=?').get(
-    registration.event_id, registration.team_name
-  );
-  if (!team) return apiError(res, 'Data tim yang disetujui tidak ditemukan.', 404);
-  const rosterPhotos = [
-    ...db.prepare(`SELECT p.photo_name FROM team_roster_submissions s
-      JOIN team_roster_players p ON p.submission_id=s.id WHERE s.event_team_id=?`).all(team.id),
-    ...db.prepare(`SELECT staff.photo_name FROM team_roster_submissions s
-      JOIN team_roster_staff staff ON staff.submission_id=s.id WHERE s.event_team_id=?`).all(team.id),
-    ...db.prepare('SELECT photo_name FROM participant_roster_photos WHERE registration_id=?').all(id)
-  ].map(row => row.photo_name).filter(Boolean);
+  const { team, ambiguous } = resolveEventTeamForRegistration(registration);
+  if (!team) {
+    return apiError(res, ambiguous ? 'Pendaftaran cocok dengan lebih dari satu tim peserta.' : 'Data tim yang disetujui tidak ditemukan.',
+      ambiguous ? 409 : 404);
+  }
   try {
-    const removeTeam = db.transaction(() => {
-      clearAppliedRostersForTeam(team.id);
-      db.prepare('DELETE FROM event_teams WHERE id=?').run(team.id);
-      db.prepare('DELETE FROM participant_registrations WHERE id=?').run(id);
-    });
-    removeTeam();
-    await Promise.all([registration.logo_name, ...rosterPhotos].map(removeLogoIfUnused));
+    await deleteApprovedEventTeam(team);
   } catch (error) {
     return next(error);
   }
@@ -3946,7 +4032,7 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, requireLi
   }
   const isApproved = registration.status === 'approved';
   const approvedTeam = isApproved
-    ? db.prepare('SELECT * FROM event_teams WHERE event_id=? AND team_name=?').get(registration.event_id, registration.team_name)
+    ? resolveEventTeamForRegistration(registration).team
     : null;
   if (isApproved && !approvedTeam) return apiError(res, 'Tim yang disetujui tidak ditemukan.', 404);
 
@@ -4067,35 +4153,35 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, requireLi
   })();
   res.json({ ok: true });
 });
-app.put('/api/admin/participant-registrations/:id/roster', requireAdmin, (req, res) => {
-  const registrationId = Number(req.params.id);
-  if (!Number.isInteger(registrationId) || registrationId < 1) return apiError(res, 'ID pendaftaran tidak valid.');
-  const registration = db.prepare(`SELECT * FROM participant_registrations
-    WHERE id=? AND status='approved'`).get(registrationId);
-  if (!registration) return apiError(res, 'Pendaftaran tim yang disetujui tidak ditemukan.', 404);
-  const event = db.prepare('SELECT max_players_per_team FROM events WHERE id=?').get(registration.event_id);
+function updateApprovedEventTeamRoster(team, body, res) {
+  const event = db.prepare('SELECT max_players_per_team FROM events WHERE id=?').get(team.event_id);
   if (!event) return apiError(res, 'Event untuk tim ini tidak ditemukan.', 404);
-  const teamName = capitalizeWords(req.body?.team_name, 100);
-  const category = validEventCategory(registration.event_id, req.body?.event_category);
-  const players = req.body?.players;
-  const staff = req.body?.staff;
+  const requestedTeamName = capitalizeWords(body?.team_name, 100);
+  const teamName = normalizeTeamName(requestedTeamName) === normalizeTeamName(team.team_name)
+    ? team.team_name
+    : requestedTeamName;
+  const category = validEventCategory(team.event_id, body?.event_category);
+  const players = body?.players;
+  const staff = body?.staff;
   if (!teamName || !category) return apiError(res, 'Nama tim dan kategori wajib diisi.');
   if (!Array.isArray(players) || players.length < 1 || players.length > event.max_players_per_team ||
       !Array.isArray(staff) || staff.length > 10) {
     return apiError(res, `Roster harus berisi 1–${event.max_players_per_team} pemain dan maksimal 10 staf.`);
   }
-  const team = db.prepare(`SELECT * FROM event_teams
-    WHERE event_id=? AND team_name=? AND team_account_id IS ? AND event_category=?`)
-    .get(registration.event_id, registration.team_name, registration.team_account_id, registration.event_category);
-  if (!team) return apiError(res, 'Kartu tim pada daftar peserta tidak ditemukan.', 404);
-  const duplicateTeam = db.prepare(`SELECT id FROM event_teams
-    WHERE event_id=? AND id<>? AND LOWER(TRIM(team_name))=LOWER(TRIM(?))`).get(
-    registration.event_id, team.id, teamName
+  const duplicateTeam = team.team_account_id == null ? null : db.prepare(`SELECT id FROM event_teams
+    WHERE event_id=? AND id<>? AND team_account_id=? AND event_category=?
+      AND LOWER(TRIM(team_name))=LOWER(TRIM(?))`).get(
+    team.event_id, team.id, team.team_account_id, category, teamName
   );
   if (duplicateTeam) return apiError(res, 'Nama tim tersebut sudah terdaftar pada event ini.', 409);
-  const matches = db.prepare('SELECT id,home_team,away_team FROM matches WHERE event_id=?').all(registration.event_id)
-    .filter(match => normalizeTeamName(match.home_team) === normalizeTeamName(registration.team_name) ||
-      normalizeTeamName(match.away_team) === normalizeTeamName(registration.team_name));
+  const matches = db.prepare('SELECT id,home_team,away_team FROM matches WHERE event_id=?').all(team.event_id)
+    .filter(match => normalizeTeamName(match.home_team) === normalizeTeamName(team.team_name) ||
+      normalizeTeamName(match.away_team) === normalizeTeamName(team.team_name));
+  const sameNameTeams = db.prepare('SELECT team_name FROM event_teams WHERE event_id=?').all(team.event_id)
+    .filter(participant => normalizeTeamName(participant.team_name) === normalizeTeamName(team.team_name)).length;
+  if (matches.length && sameNameTeams > 1 && teamName !== team.team_name) {
+    return apiError(res, 'Nama tim tidak dapat diubah karena beberapa peserta event memakai nama yang sama dan jadwalnya tidak dapat dibedakan.', 409);
+  }
   if (matches.length && category !== team.event_category) {
     return apiError(res, 'Kategori tidak dapat diganti setelah tim memiliki jadwal pertandingan.', 409);
   }
@@ -4149,11 +4235,11 @@ app.put('/api/admin/participant-registrations/:id/roster', requireAdmin, (req, r
         event_team_id,status,reviewed_at
       ) VALUES(?,'approved',CURRENT_TIMESTAMP)`).run(team.id).lastInsertRowid);
     }
-    db.prepare('UPDATE participant_registrations SET team_name=?,event_category=? WHERE id=?')
-      .run(teamName, category, registrationId);
+    db.prepare('UPDATE participant_registrations SET team_name=?,event_category=? WHERE event_team_id=?')
+      .run(teamName, category, team.id);
     db.prepare('UPDATE event_teams SET team_name=?,event_category=? WHERE id=?')
       .run(teamName, category, team.id);
-    updateApprovedTeamMatchNames(matches, registration.team_name, teamName);
+    updateApprovedTeamMatchNames(matches, team.team_name, teamName);
     const clearPlayerReferences = db.prepare(`UPDATE match_scorers SET player_id=NULL WHERE player_id=?`);
     const clearCardReferences = db.prepare(`UPDATE match_cards SET player_id=NULL WHERE player_id=?`);
     const clearManOfMatchReferences = db.prepare(`UPDATE matches SET man_of_match_player_id=NULL WHERE man_of_match_player_id=?`);
@@ -4197,7 +4283,27 @@ app.put('/api/admin/participant-registrations/:id/roster', requireAdmin, (req, r
   })();
   syncIflPassMembers();
   activateApprovedRosterPassCards(submissionId);
-  res.json({ ok: true });
+  return res.json({ ok: true });
+}
+app.put('/api/admin/event-teams/:id/roster', requireAdmin, (req, res) => {
+  const teamId = Number(req.params.id);
+  if (!Number.isInteger(teamId) || teamId < 1) return apiError(res, 'ID tim event tidak valid.');
+  const team = db.prepare('SELECT * FROM event_teams WHERE id=?').get(teamId);
+  if (!team) return apiError(res, 'Tim peserta tidak ditemukan.', 404);
+  return updateApprovedEventTeamRoster(team, req.body, res);
+});
+app.put('/api/admin/participant-registrations/:id/roster', requireAdmin, (req, res) => {
+  const registrationId = Number(req.params.id);
+  if (!Number.isInteger(registrationId) || registrationId < 1) return apiError(res, 'ID pendaftaran tidak valid.');
+  const registration = db.prepare(`SELECT * FROM participant_registrations
+    WHERE id=? AND status='approved'`).get(registrationId);
+  if (!registration) return apiError(res, 'Pendaftaran tim yang disetujui tidak ditemukan.', 404);
+  const { team, ambiguous } = resolveEventTeamForRegistration(registration);
+  if (!team) {
+    return apiError(res, ambiguous ? 'Pendaftaran cocok dengan lebih dari satu tim peserta.' : 'Kartu tim pada daftar peserta tidak ditemukan.',
+      ambiguous ? 409 : 404);
+  }
+  return updateApprovedEventTeamRoster(team, req.body, res);
 });
 app.put('/api/admin/participant-registrations/:id/lineup', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
@@ -4326,6 +4432,7 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
   }
 
   let approvedSubmissionId = null;
+  let approvedEventTeamId = null;
   try {
     db.transaction(() => {
       if (status === 'approved') {
@@ -4337,11 +4444,14 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
           registration.event_id, registration.team_name, registration.logo_name,
           registration.event_category, sortOrder, registration.team_account_id
         );
+        approvedEventTeamId = Number(teamResult.lastInsertRowid);
+        db.prepare('UPDATE participant_registrations SET event_team_id=? WHERE id=?')
+          .run(approvedEventTeamId, id);
         const intake = db.prepare('SELECT * FROM participant_roster_intakes WHERE registration_id=?').get(id);
         if (intake) {
           const submission = db.prepare(`INSERT INTO team_roster_submissions(
             event_team_id,status,reviewed_at
-          ) VALUES(?,'approved',CURRENT_TIMESTAMP)`).run(Number(teamResult.lastInsertRowid));
+          ) VALUES(?,'approved',CURRENT_TIMESTAMP)`).run(approvedEventTeamId);
           const submissionId = Number(submission.lastInsertRowid);
           approvedSubmissionId = submissionId;
           const addPlayer = db.prepare(`INSERT INTO team_roster_players(
