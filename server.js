@@ -2399,6 +2399,68 @@ app.get('/api/team/me', requireTeam, (req, res) => {
     event_count: eventCount
   });
 });
+app.get('/api/team/pass-cards', requireTeam, (req, res, next) => {
+  try {
+    const teamId = req.session.teamAccountId;
+    const players = db.prepare('SELECT id FROM team_account_players WHERE team_account_id=?')
+      .all(teamId);
+    const staff = db.prepare('SELECT id FROM team_account_staff WHERE team_account_id=?')
+      .all(teamId);
+    for (const player of players) syncTeamProfilePassMember(teamId, 'team_player', player.id);
+    for (const member of staff) syncTeamProfilePassMember(teamId, 'team_staff', member.id);
+    const cards = db.prepare(`SELECT m.id,m.team_account_id,m.member_type,m.source_type,m.source_id,m.status,
+      m.member_name,m.jersey_number,m.position,c.card_enabled
+      FROM ifl_member_cards c JOIN ifl_members m ON m.id=c.member_id
+      WHERE m.team_account_id=? AND m.source_type IN ('team_player','team_staff')
+      ORDER BY m.member_type,m.member_name COLLATE NOCASE,m.jersey_number,m.id`).all(teamId)
+      .filter(card => teamPassMemberSourceBelongsToTeam(card, teamId));
+    res.set('Cache-Control', 'no-store').json({
+      cards: cards.map(card => ({
+        id: card.id, member_type: card.member_type, member_name: card.member_name,
+        jersey_number: card.jersey_number, position: card.position, status: card.status,
+        card_enabled: Boolean(card.card_enabled),
+        approved: passMemberSourceIsValid(card),
+        downloadable: passMemberSourceIsValid(card)
+          ? card.status === 'active' && Boolean(card.card_enabled)
+          : true
+      }))
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+app.post('/api/team/pass-cards/batch', requireTeam, (req, res, next) => {
+  const memberIds = req.body?.member_ids;
+  if (!Array.isArray(memberIds) || memberIds.length < 1 || memberIds.length > 310 ||
+      memberIds.some(id => !Number.isInteger(id) || id < 1) ||
+      new Set(memberIds).size !== memberIds.length) {
+    return apiError(res, 'Pilihan ID Card tidak valid.');
+  }
+  try {
+    const placeholders = memberIds.map(() => '?').join(',');
+    const cards = db.prepare(`SELECT m.id,m.team_account_id,m.member_type,m.source_type,m.source_id,
+      m.status,c.card_enabled,c.token_hash,c.token_encrypted
+      FROM ifl_member_cards c JOIN ifl_members m ON m.id=c.member_id
+      WHERE m.id IN (${placeholders}) AND m.team_account_id=?
+        AND m.source_type IN ('team_player','team_staff')`)
+      .all(...memberIds, req.session.teamAccountId);
+    if (cards.length !== memberIds.length || cards.some(card =>
+      !teamPassMemberSourceBelongsToTeam(card, req.session.teamAccountId) ||
+      (passMemberSourceIsValid(card) && (card.status !== 'active' || !card.card_enabled)))) {
+      return apiError(res, 'Satu atau beberapa ID Card tidak tersedia untuk tim ini.', 404);
+    }
+    const tokens = cards.map(card => {
+      const token = decryptPassToken(card.token_encrypted);
+      if (!validPassToken(token) || hashPassToken(token) !== card.token_hash) {
+        throw new Error('Token ID Card tidak cocok dengan data kartu.');
+      }
+      return token;
+    });
+    res.set('Cache-Control', 'private, no-store').json({ tokens });
+  } catch (error) {
+    next(error);
+  }
+});
 app.get('/api/team/open-events', requireTeam, (req, res) => {
   const team = db.prepare('SELECT id,team_name FROM team_accounts WHERE id=?').get(req.session.teamAccountId);
   if (!team) return apiError(res, 'Akun tim tidak ditemukan.', 404);
@@ -2839,11 +2901,17 @@ app.post('/api/team/players', requireTeam, (req, res) => {
   if (db.prepare('SELECT COUNT(*) AS count FROM team_account_players WHERE team_account_id=?').get(teamId).count >= MAX_TEAM_PLAYERS) {
     return apiError(res, `Maksimal ${MAX_TEAM_PLAYERS} pemain untuk satu tim.`, 409);
   }
-  const result = db.prepare(`INSERT INTO team_account_players(
-      team_account_id,player_name,jersey_number,position,birth_place,birth_date,nik
-    ) VALUES(?,?,?,?,?,?,?)`).run(teamId, name, number, position, birthPlace, birthDate, nik);
+  const createPlayer = db.transaction(() => {
+    const result = db.prepare(`INSERT INTO team_account_players(
+        team_account_id,player_name,jersey_number,position,birth_place,birth_date,nik
+      ) VALUES(?,?,?,?,?,?,?)`).run(teamId, name, number, position, birthPlace, birthDate, nik);
+    const id = Number(result.lastInsertRowid);
+    syncTeamProfilePassMember(teamId, 'team_player', id);
+    return id;
+  });
+  const id = createPlayer();
   res.status(201).json({
-    id: Number(result.lastInsertRowid), name, number, position,
+    id, name, number, position,
     birth_place: birthPlace, birth_date: birthDate, nik,
     photo_name: null, verified: 0, verified_at: null
   });
@@ -2881,6 +2949,7 @@ app.put('/api/team/players/:id', requireTeam, (req, res) => {
       db.prepare(`UPDATE team_account_players SET jersey_number=? WHERE id=? AND team_account_id=? AND verified=1`)
         .run(number, id, teamId);
       syncIflPassMembers();
+      syncTeamProfilePassMember(teamId, 'team_player', id);
       return res.json({
         id, name: player.player_name, number, position: player.position,
         birth_place: player.birth_place, birth_date: player.birth_date,
@@ -2892,6 +2961,7 @@ app.put('/api/team/players/:id', requireTeam, (req, res) => {
         birth_place=?,birth_date=?,nik=? WHERE id=? AND team_account_id=? AND verified=1`)
       .run(name, number, position, birthPlace, birthDate, nik, id, teamId);
     syncIflPassMembers();
+    syncTeamProfilePassMember(teamId, 'team_player', id);
     return res.json({
       id, name, number, position, birth_place: birthPlace, birth_date: birthDate,
       nik, photo_name: player.photo_name, verified: 1,
@@ -2903,6 +2973,7 @@ app.put('/api/team/players/:id', requireTeam, (req, res) => {
       WHERE id=? AND team_account_id=? AND verified=0`)
     .run(name, number, position, birthPlace, birthDate, nik, id, teamId);
   if (!update.changes) return apiError(res, 'Pemain sudah terverifikasi admin dan tidak dapat diubah.', 409);
+  syncTeamProfilePassMember(teamId, 'team_player', id);
   res.json({
     id, name, number, position, birth_place: birthPlace, birth_date: birthDate,
     nik, photo_name: player.photo_name, verified: 0, verified_at: null
@@ -2948,6 +3019,11 @@ app.put('/api/team/players/:id/photo', requireTeam, rosterPhotoLimiter, express.
     return next(error);
   }
   if (player.photo_name) await removeLogoIfUnused(player.photo_name);
+  try {
+    syncTeamProfilePassMember(req.session.teamAccountId, 'team_player', id);
+  } catch (error) {
+    return next(error);
+  }
   res.json({ ok: true, photo_name: filename });
 });
 app.delete('/api/team/players/:id', requireTeam, async (req, res, next) => {
@@ -2974,33 +3050,25 @@ app.post('/api/team/staff', requireTeam, (req, res) => {
   if (db.prepare('SELECT COUNT(*) AS count FROM team_account_staff WHERE team_account_id=?').get(teamId).count >= 10) {
     return apiError(res, 'Maksimal 10 staf untuk satu tim.', 409);
   }
-  const result = db.prepare(`INSERT INTO team_account_staff(team_account_id,staff_name,role,position)
-    VALUES(?,?,?,?)`).run(teamId, name, role, position);
-  const id = Number(result.lastInsertRowid);
-  const syncResult = syncIflPassMembers();
-  let member = db.prepare(`SELECT id FROM ifl_members WHERE source_type='team_staff' AND source_id=?`)
-    .get(id);
-  if (!member) {
-    const team = db.prepare('SELECT team_name FROM team_accounts WHERE id=?').get(teamId);
-    const memberResult = db.prepare(`INSERT INTO ifl_members(
-      member_code,member_type,member_name,team_name,team_account_id,source_type,source_id,
-      jersey_number,position,status
-    ) VALUES(?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(source_type,source_id) DO UPDATE SET
-      member_name=excluded.member_name,team_name=excluded.team_name,
-      team_account_id=excluded.team_account_id,position=excluded.position,
-      status='inactive',updated_at=CURRENT_TIMESTAMP`)
-      .run(newIflMemberCode(), role === 'Pelatih' ? 'coach' : 'official',
-        name, team?.team_name || '', teamId, 'team_staff', id, null, position, 'inactive');
-    member = db.prepare(`SELECT id FROM ifl_members WHERE source_type='team_staff' AND source_id=?`).get(id);
-  }
-  const account = member ? ensureParticipantAccount({
-    id: member.id, source_id: id, source_type: 'team_staff',
-    member_name: name, team_name: db.prepare('SELECT team_name FROM team_accounts WHERE id=?').get(teamId)?.team_name || ''
-  }) : null;
-  const participantAccount = account?.created ? {
-    username: account.username, password: account.password
-  } : null;
+  const createStaff = db.transaction(() => {
+    const result = db.prepare(`INSERT INTO team_account_staff(team_account_id,staff_name,role,position)
+      VALUES(?,?,?,?)`).run(teamId, name, role, position);
+    const id = Number(result.lastInsertRowid);
+    const passMember = syncTeamProfilePassMember(teamId, 'team_staff', id);
+    const member = passMember?.member || db.prepare(`SELECT id FROM ifl_members
+      WHERE source_type='team_staff' AND source_id=?`).get(id);
+    const account = member ? ensureParticipantAccount({
+      id: member.id, source_id: id, source_type: 'team_staff',
+      member_name: name, team_name: db.prepare('SELECT team_name FROM team_accounts WHERE id=?').get(teamId)?.team_name || ''
+    }) : null;
+    return {
+      id,
+      participantAccount: account?.created
+        ? { username: account.username, password: account.password }
+        : null
+    };
+  });
+  const { id, participantAccount } = createStaff();
   res.status(201).json({
     id, name, role, position, photo_name: null,
     ...(participantAccount ? { participant_account: {
@@ -3022,6 +3090,7 @@ app.put('/api/team/staff/:id', requireTeam, (req, res) => {
   db.prepare(`UPDATE team_account_staff SET staff_name=?,role=?,position=?
     WHERE id=? AND team_account_id=?`)
     .run(name, role, position, id, req.session.teamAccountId);
+  syncTeamProfilePassMember(req.session.teamAccountId, 'team_staff', id);
   const member = db.prepare('SELECT photo_name FROM team_account_staff WHERE id=? AND team_account_id=?')
     .get(id, req.session.teamAccountId);
   res.json({ id, name, role, position, photo_name: member?.photo_name || null });
@@ -3054,6 +3123,11 @@ app.put('/api/team/staff/:id/photo', requireTeam, rosterPhotoLimiter, express.ra
     return next(error);
   }
   if (member.photo_name) await removeLogoIfUnused(member.photo_name);
+  try {
+    syncTeamProfilePassMember(req.session.teamAccountId, 'team_staff', id);
+  } catch (error) {
+    return next(error);
+  }
   res.json({ ok: true, photo_name: filename });
 });
 app.delete('/api/team/staff/:id', requireTeam, async (req, res, next) => {
@@ -5239,7 +5313,10 @@ app.put('/api/admin/change-username', requireAdmin, (req, res) => {
 
 app.get('/player-pass', (req, res) => {
   res.set({ 'Cache-Control':'no-store','Referrer-Policy':'no-referrer' });
-  res.sendFile(path.join(__dirname,'public','player-pass.html'));
+  const sendPage = () => res.sendFile(path.join(__dirname,'public','player-pass.html'));
+  if (!Object.prototype.hasOwnProperty.call(req.query, 'batch')) return sendPage();
+  if (!req.session.teamAccountId) return res.redirect('/login-tim');
+  return requireTeam(req, res, sendPage);
 });
 app.get('/akun-peserta', (req, res) => res.redirect(302, '/player-pass'));
 app.get('/gate', (req, res) => res.status(410).send('Fitur scan gate sudah dinonaktifkan.'));
@@ -5341,26 +5418,86 @@ function ensureParticipantAccount(member) {
     VALUES(?,?,?)`).run(member.id, username, bcrypt.hashSync(password, 12));
   return { username, password, created: true };
 }
-function issueIflPassCard(memberId, issuedByAdminId = null) {
+function teamPassMemberSourceBelongsToTeam(member, teamId) {
+  if (!member || !Number.isInteger(Number(teamId)) || Number(teamId) < 1 ||
+      Number(member.team_account_id) !== Number(teamId)) return false;
+  const sourceId = Number(member.source_id);
+  if (!Number.isInteger(sourceId) || sourceId < 1) return false;
+  if (member.source_type === 'team_player') {
+    return Boolean(db.prepare('SELECT 1 FROM team_account_players WHERE id=? AND team_account_id=?')
+      .get(sourceId, Number(teamId)));
+  }
+  if (member.source_type === 'team_staff') {
+    return Boolean(db.prepare('SELECT 1 FROM team_account_staff WHERE id=? AND team_account_id=?')
+      .get(sourceId, Number(teamId)));
+  }
+  return false;
+}
+function passMemberCanBeViewedByRequest(member, req) {
+  if (passMemberSourceIsValid(member)) return true;
+  const teamId = req.session?.teamAccountId;
+  if (!teamId || !teamPassMemberSourceBelongsToTeam(member, teamId)) return false;
+  const team = db.prepare('SELECT auth_version FROM team_accounts WHERE id=?').get(teamId);
+  return Boolean(team && team.auth_version === req.session.teamAuthVersion);
+}
+function syncTeamProfilePassMember(teamId, sourceType, sourceId) {
+  const player = sourceType === 'team_player'
+    ? db.prepare(`SELECT p.id,p.player_name AS member_name,p.jersey_number,p.position,p.photo_name,t.team_name
+      FROM team_account_players p JOIN team_accounts t ON t.id=p.team_account_id
+      WHERE p.id=? AND p.team_account_id=?`).get(sourceId, teamId)
+    : null;
+  const staff = sourceType === 'team_staff'
+    ? db.prepare(`SELECT s.id,s.staff_name AS member_name,s.role,s.position,s.photo_name,t.team_name
+      FROM team_account_staff s JOIN team_accounts t ON t.id=s.team_account_id
+      WHERE s.id=? AND s.team_account_id=?`).get(sourceId, teamId)
+    : null;
+  const source = player || staff;
+  if (!source) return null;
+  const memberType = sourceType === 'team_player'
+    ? 'player'
+    : source.role === 'Pelatih' ? 'coach' : 'official';
+  db.prepare(`INSERT INTO ifl_members(
+    member_code,member_type,member_name,team_name,team_account_id,source_type,source_id,
+    jersey_number,position,photo_name,status
+  ) VALUES(?,?,?,?,?,?,?,?,?,?,'active')
+  ON CONFLICT(source_type,source_id) DO UPDATE SET
+    member_type=excluded.member_type,member_name=excluded.member_name,
+    team_name=excluded.team_name,team_account_id=excluded.team_account_id,
+    jersey_number=excluded.jersey_number,position=excluded.position,
+    photo_name=excluded.photo_name,updated_at=CURRENT_TIMESTAMP`)
+    .run(newIflMemberCode(),memberType,source.member_name,source.team_name,teamId,
+      sourceType,source.id,player?.jersey_number ?? null,source.position,source.photo_name);
+  const member = db.prepare('SELECT * FROM ifl_members WHERE source_type=? AND source_id=?')
+    .get(sourceType, sourceId);
+  const approved = passMemberSourceIsValid(member);
+  const cardUrl = ensureIflPassCard(member.id,null,approved);
+  if (!approved) db.prepare('UPDATE ifl_member_cards SET card_enabled=0 WHERE member_id=?').run(member.id);
+  return { member, cardUrl, approved };
+}
+function issueIflPassCard(memberId, issuedByAdminId = null, cardEnabled = true) {
   const member = db.prepare('SELECT * FROM ifl_members WHERE id=?').get(memberId);
-  if (!member || member.status !== 'active' || !passMemberSourceIsValid(member)) return null;
+  const teamOwned = teamPassMemberSourceBelongsToTeam(member, member?.team_account_id);
+  if (!member || (member.status !== 'active' && !(teamOwned && !cardEnabled)) ||
+      (!passMemberSourceIsValid(member) && !teamOwned)) return null;
   const token = randomBytes(32).toString('base64url');
   db.prepare(`INSERT INTO ifl_member_cards(
     member_id,token_hash,token_encrypted,card_enabled,issued_at,issued_by_admin_id
-  ) VALUES(?,?,?,1,CURRENT_TIMESTAMP,?)
+  ) VALUES(?,?,?,?,CURRENT_TIMESTAMP,?)
     ON CONFLICT(member_id) DO UPDATE SET token_hash=excluded.token_hash,
       token_encrypted=excluded.token_encrypted,
       card_enabled=1,issued_at=CURRENT_TIMESTAMP,
       issued_by_admin_id=COALESCE(excluded.issued_by_admin_id,ifl_member_cards.issued_by_admin_id)`)
-    .run(memberId, hashPassToken(token), encryptPassToken(token), issuedByAdminId);
+    .run(memberId, hashPassToken(token), encryptPassToken(token), cardEnabled ? 1 : 0, issuedByAdminId);
   return `/player-pass?token=${encodeURIComponent(token)}`;
 }
-function ensureIflPassCard(memberId, issuedByAdminId = null) {
+function ensureIflPassCard(memberId, issuedByAdminId = null, cardEnabled = true) {
   const member = db.prepare('SELECT * FROM ifl_members WHERE id=?').get(memberId);
-  if (!member || member.status !== 'active' || !passMemberSourceIsValid(member)) return null;
+  const teamOwned = teamPassMemberSourceBelongsToTeam(member, member?.team_account_id);
+  if (!member || (member.status !== 'active' && !(teamOwned && !cardEnabled)) ||
+      (!passMemberSourceIsValid(member) && !teamOwned)) return null;
   const existing = db.prepare('SELECT member_id FROM ifl_member_cards WHERE member_id=?').get(memberId);
   if (existing) return null;
-  return issueIflPassCard(memberId, issuedByAdminId);
+  return issueIflPassCard(memberId, issuedByAdminId, cardEnabled);
 }
 function syncIflPassMembers() {
   migrateLegacyParticipantUsernames();
@@ -6105,7 +6242,7 @@ app.get('/api/pass/card/:token', async (req, res, next) => {
   if (!validPassToken(token)) return apiError(res, 'Tautan kartu tidak valid.', 404);
   const member = passMemberByToken(hashPassToken(token));
   if (!member ||
-      !passMemberSourceIsValid(member)) {
+      !passMemberCanBeViewedByRequest(member, req)) {
     return apiError(res, 'Tautan kartu tidak valid atau sudah dicabut.', 404);
   }
   try {
@@ -6201,7 +6338,7 @@ app.get('/api/pass/card/:token/photo', (req, res) => {
   if (!validPassToken(token)) return apiError(res, 'Tautan kartu tidak valid.', 404);
   const member = passMemberByToken(hashPassToken(token));
   if (!member ||
-      !passMemberSourceIsValid(member) || !storedLogoName(member.photo_name)) {
+      !passMemberCanBeViewedByRequest(member, req) || !storedLogoName(member.photo_name)) {
     return apiError(res, 'Foto kartu tidak tersedia.', 404);
   }
   res.set('Cache-Control','private, no-store');

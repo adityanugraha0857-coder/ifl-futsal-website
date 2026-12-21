@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="/nav.css">
   <link rel="stylesheet" href="/rosters.css?v=12">
   <script src="/image-processing.js" defer></script>
-  <script src="/team.js?v=22" defer></script>
+  <script src="/team.js?v=24" defer></script>
   <script src="/team-nav.js" defer></script>
 </head>
 <body class="registration-body">
@@ -89,6 +89,17 @@
             </div>
           </div>
           <div id="teamProfileContent"></div>
+          <section class="team-roster-panel" aria-labelledby="teamPassCardHeading">
+            <div class="team-registration-list-heading">
+              <div><p class="eyebrow">ANGGOTA TIM</p><h2 id="teamPassCardHeading">UNDUH ID CARD PEMAIN &amp; STAF</h2></div>
+              <div class="team-dashboard-actions">
+                <label class="team-pass-select-all"><input id="teamPassSelectAll" type="checkbox" disabled> PILIH SEMUA</label>
+                <button id="teamPassDownloadSelected" class="admin-btn" type="button" disabled>UNDUH TERPILIH</button>
+              </div>
+            </div>
+            <p id="teamPassCardStatus" class="password-hint" role="status">Memuat ID Card...</p>
+            <div id="teamPassCardList" class="team-registration-choice-list"></div>
+          </section>
         </section>
         <section id="teamTournamentView" class="team-manage-view team-tournament-view" hidden>
           <div class="team-dashboard-heading">

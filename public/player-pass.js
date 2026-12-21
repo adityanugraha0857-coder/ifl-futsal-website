@@ -3,7 +3,7 @@
   const $ = selector => document.querySelector(selector);
   const searchParams = new URLSearchParams(location.search);
   const token = searchParams.get('token') || '';
-  const batchTokens = (searchParams.get('batch') || '').split(',').filter(Boolean);
+  const batchMemberIds = (searchParams.get('batch') || '').split(',').filter(Boolean);
   const roleName = role => ({player:'PLAYER',coach:'COACH',official:'OFFICIAL'}[role]||'MEMBER');
   const passHeadingName = role => ({
     player:'PLAYER PASS',
@@ -51,8 +51,6 @@
           <span><small>${escapeHtml(roleName(member.member_type))}</small><strong>${escapeHtml(member.member_name)}</strong><b>${member.jersey_number === null ? escapeHtml(member.position || '—') : `#${escapeHtml(member.jersey_number)} · ${escapeHtml(member.position || '—')}`}</b></span>
           <span class="pass-member-actions">
             <a href="${escapeHtml(member.card_url)}" target="_blank" rel="noopener noreferrer">LIHAT ID CARD ↗</a>
-            <button type="button" data-download-token="${escapeHtml(new URL(member.card_url,location.origin).searchParams.get('token')||'')}">UNDUH PNG</button>
-            <label><input type="checkbox" data-pass-select value="${escapeHtml(new URL(member.card_url,location.origin).searchParams.get('token')||'')}" aria-label="Pilih ID Card ${escapeHtml(member.member_name)}"> PILIH</label>
           </span>
         </article>`;
       const roleLabels = { player: 'PEMAIN', staff: 'STAF' };
@@ -75,8 +73,6 @@
             <div class="pass-member-group">${groupMembers.map(memberCard).join('')}</div>
           </section>`).join('')
         : '<p class="pass-error">Tidak ada anggota sesuai pencarian.</p>';
-      $('#selectAllPassCards').checked=false;
-      $('#downloadSelectedPassCards').disabled=true;
       return;
     }
     $('#passTeamDetail').hidden = true;
@@ -189,9 +185,6 @@
     context.roundRect ? context.roundRect(x,y,width,height,radius) : context.rect(x,y,width,height);
   }
   async function downloadCardPng() {
-    const button=$('#downloadCard');
-    if(button?.disabled) return;
-    if(button){button.disabled=true;button.textContent='MENYIAPKAN PNG...';}
     try {
       if(document.fonts?.ready) await document.fonts.ready;
       const member=window.__iflPassMember;
@@ -349,12 +342,23 @@
       setTimeout(()=>URL.revokeObjectURL(url),1000);
     } catch(error) {
       window.alert(error.message||'Gagal mengunduh kartu PNG.');
-    } finally {
-      if(button){button.disabled=false;button.textContent='UNDUH PNG KARTU';}
     }
   }
-  async function downloadPassBatch(tokens) {
-    if(!tokens.length||tokens.length>200||tokens.some(value=>!/^[A-Za-z0-9_-]{43}$/.test(value))) {
+  async function downloadPassBatch(memberIds) {
+    if(!memberIds.length||memberIds.length>310||memberIds.some(value=>!/^\d+$/.test(value))) {
+      throw new Error('Daftar ID Card untuk diunduh tidak valid.');
+    }
+    const response=await fetch('/api/team/pass-cards/batch',{
+      method:'POST',
+      credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({member_ids:memberIds.map(Number)})
+    });
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'ID Card tidak dapat diunduh.');
+    const tokens=data.tokens;
+    if(!Array.isArray(tokens)||tokens.length!==memberIds.length||
+       tokens.some(value=>!/^[A-Za-z0-9_-]{43}$/.test(value))) {
       throw new Error('Daftar ID Card untuk diunduh tidak valid.');
     }
     $('#passDirectory').hidden=true;
@@ -371,15 +375,8 @@
     $('#passError').querySelector('strong').textContent='UNDUHAN SELESAI';
     $('#passErrorMessage').textContent=`${tokens.length} file PNG ID Card berhasil disiapkan.`;
   }
-  function startPassDownload(tokens) {
-    const valid=tokens.filter(value=>/^[A-Za-z0-9_-]{43}$/.test(value));
-    if(!valid.length)return;
-    const url=`/player-pass?batch=${encodeURIComponent(valid.join(','))}`;
-    window.open(url,'_blank','noopener');
-  }
   $('#enlargeQr').addEventListener('click',showQr);
   $('#showQr').addEventListener('click',showQr);
-  $('#downloadCard').addEventListener('click',downloadCardPng);
   $('#closeQr').addEventListener('click',()=>$('#qrDialog').close());
   $('#qrDialog').addEventListener('click',event=>{
     if(event.target===event.currentTarget) event.currentTarget.close();
@@ -411,29 +408,9 @@
     const button = event.target.closest('[data-pass-team]');
     if (button) renderDirectory(button.dataset.passTeam);
   });
-  $('#passMemberGrid').addEventListener('click',event=>{
-    const download=event.target.closest('[data-download-token]');
-    if(download){startPassDownload([download.dataset.downloadToken]);return;}
-    updatePassSelection();
-  });
-  $('#passMemberGrid').addEventListener('change',updatePassSelection);
-  $('#selectAllPassCards').addEventListener('change',event=>{
-    $('#passMemberGrid').querySelectorAll('[data-pass-select]').forEach(input=>{input.checked=event.target.checked;});
-    updatePassSelection();
-  });
-  $('#downloadSelectedPassCards').addEventListener('click',()=>{
-    const selected=[...$('#passMemberGrid').querySelectorAll('[data-pass-select]:checked')].map(input=>input.value);
-    startPassDownload(selected);
-  });
-  function updatePassSelection(){
-    const checkboxes=[...$('#passMemberGrid').querySelectorAll('[data-pass-select]')];
-    const selected=checkboxes.filter(input=>input.checked);
-    $('#downloadSelectedPassCards').disabled=!selected.length;
-    $('#selectAllPassCards').checked=checkboxes.length>0&&selected.length===checkboxes.length;
-  }
   $('#passDirectoryBack').addEventListener('click', () => renderDirectory());
-  if(batchTokens.length){
-    downloadPassBatch(batchTokens).catch(error=>{
+  if(batchMemberIds.length){
+    downloadPassBatch(batchMemberIds).catch(error=>{
       $('#passLoading').hidden=true;
       $('#passErrorMessage').textContent=error.message;
       $('#passError').hidden=false;

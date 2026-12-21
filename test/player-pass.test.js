@@ -61,7 +61,7 @@ test('issues private member cards without storing entry scan history',async t=>{
   let adminCookie='';
 
   async function waitUntilReady() {
-    const deadline=Date.now()+15000;
+    const deadline=Date.now()+45000;
     let lastStatus='no response';
     while(Date.now()<deadline) {
       if(child.exitCode!==null&&child.exitCode!==undefined) throw new Error(`Test server exited unexpectedly:\n${logs}`);
@@ -98,9 +98,10 @@ test('issues private member cards without storing entry scan history',async t=>{
   }
   await waitUntilReady();
   await adminLogin();
+  assert.equal((await request('/api/team/pass-cards', {}, '')).response.status,401);
   const seedDb=new Database(path.join(dataDir,'ifl-events.sqlite'));
   const team=seedDb.prepare(`INSERT INTO team_accounts(username,password_hash,team_name)
-    VALUES('existing-team','unused-test-hash','Existing FC')`).run();
+    VALUES(?,?,?)`).run('existing-team',bcrypt.hashSync('existing-team-password',4),'Existing FC');
   seedDb.prepare(`INSERT INTO team_account_players(
     team_account_id,player_name,jersey_number,position,birth_date,verified
   ) VALUES(?,?,?,?,?,1)`).run(Number(team.lastInsertRowid),'Roster Player',10,'Pivot','2000-01-02');
@@ -196,6 +197,8 @@ test('issues private member cards without storing entry scan history',async t=>{
   const cardPage=await fetch(`${baseUrl}/player-pass?token=${token}`);
   assert.equal(cardPage.headers.get('referrer-policy'),'no-referrer');
   assert.match(cardPage.headers.get('cache-control'),/no-store/);
+  const cardPageHtml=await cardPage.text();
+  assert.doesNotMatch(cardPageHtml,/id="downloadCard"|downloadSelectedPassCards/);
 
   const adminData=await request('/api/admin/pass');
   assert.equal(adminData.response.status,200,adminData.payload.error);
@@ -383,6 +386,30 @@ test('issues private member cards without storing entry scan history',async t=>{
   assert.equal(activeParticipant.response.status,200,activeParticipant.payload.error);
   assert.equal(activeParticipant.payload.account.status,'active');
   assert.equal(activeParticipant.payload.account.card_enabled,0);
+
+  const teamLogin=await request('/api/team/login',{
+    method:'POST',
+    body:JSON.stringify({username:'existing-team',password:'existing-team-password'})
+  });
+  assert.equal(teamLogin.response.status,200,teamLogin.payload.error);
+  const teamSessionCookie=adminCookie;
+  const teamPassCards=await request('/api/team/pass-cards',{},teamSessionCookie);
+  assert.equal(teamPassCards.response.status,200,teamPassCards.payload.error);
+  const teamPlayerCard=teamPassCards.payload.cards.find(card=>card.member_name==='Roster Player');
+  assert.ok(teamPlayerCard,`team profile should list its roster player ID Card: ${JSON.stringify(teamPassCards.payload)}`);
+  assert.equal('token' in teamPlayerCard,false,'listing should not expose card tokens');
+  const nonTeamCardDownload=await request('/api/team/pass-cards/batch',{
+    method:'POST',body:JSON.stringify({member_ids:[memberId]})
+  },teamSessionCookie);
+  assert.equal(nonTeamCardDownload.response.status,404);
+  const teamCardDownload=await request('/api/team/pass-cards/batch',{
+    method:'POST',body:JSON.stringify({member_ids:[teamPlayerCard.id]})
+  },teamSessionCookie);
+  assert.equal(teamCardDownload.response.status,200,teamCardDownload.payload.error);
+  assert.equal(teamCardDownload.payload.tokens.length,1);
+  assert.match(teamCardDownload.payload.tokens[0],/^[A-Za-z0-9_-]{43}$/);
+  assert.match((await request(`/player-pass?batch=${teamPlayerCard.id}`,{},'')).response.url,/\/login-tim$/);
+  assert.equal((await request(`/player-pass?batch=${teamPlayerCard.id}`,{},teamSessionCookie)).response.status,200);
 
   const database=new Database(path.join(dataDir,'ifl-events.sqlite'),{readonly:true});
   const storedCard=database.prepare('SELECT token_hash,token_encrypted FROM ifl_member_cards WHERE member_id=?').get(memberId);

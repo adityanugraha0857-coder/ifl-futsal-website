@@ -245,6 +245,24 @@ test('team accounts manage a private roster and publish their team profile', asy
     assert.equal(addPlayer.response.status, 201);
     const playerId = addPlayer.payload.id;
     assert.equal(addPlayer.payload.verified, 0);
+    const playerPassCards = await request('/api/team/pass-cards', {}, firstCookie);
+    assert.equal(playerPassCards.response.status, 200);
+    const newPlayerCard = playerPassCards.payload.cards.find(card => card.member_name === 'Pemain Satu');
+    assert.ok(newPlayerCard, 'adding a team player should create an ID Card immediately');
+    assert.equal(newPlayerCard.card_enabled, false, 'unapproved player cards remain private');
+    const playerPassToken = await request('/api/team/pass-cards/batch', {
+      method: 'POST',
+      body: JSON.stringify({ member_ids: [newPlayerCard.id] })
+    }, firstCookie);
+    assert.equal(playerPassToken.response.status, 200);
+    const newPlayerToken = playerPassToken.payload.tokens[0];
+    assert.equal((await request(`/api/pass/card/${newPlayerToken}`, {}, '')).response.status, 404);
+    assert.equal((await request(`/api/pass/card/${newPlayerToken}`, {}, firstCookie)).response.status, 200);
+    const publicPassDirectory = await request('/api/pass/directory');
+    assert.equal(publicPassDirectory.response.status, 200);
+    assert.equal(publicPassDirectory.payload.teams.some(team =>
+      team.members.some(member => member.member_name === 'Pemain Satu')
+    ), false, 'unapproved team cards should not appear publicly');
     const invalidNik = await request('/api/team/players', {
       method: 'POST',
       body: JSON.stringify({
@@ -288,6 +306,10 @@ test('team accounts manage a private roster and publish their team profile', asy
     assert.equal(updatePlayer.payload.number, 12);
     assert.equal(updatePlayer.payload.photo_name, playerPhoto.payload.photo_name);
     assert.equal(updatePlayer.payload.verified, 0);
+    const updatedPlayerCard = await request(`/api/pass/card/${newPlayerToken}`, {}, firstCookie);
+    assert.equal(updatedPlayerCard.payload.member.member_name, 'Pemain Diperbarui');
+    assert.equal(updatedPlayerCard.payload.member.jersey_number, 12);
+    assert.ok(updatedPlayerCard.payload.member.photo_url);
     const invalidPlayerEdit = await request(`/api/team/players/${playerId}`, {
       method: 'PUT',
       body: JSON.stringify({
@@ -340,6 +362,12 @@ test('team accounts manage a private roster and publish their team profile', asy
       username:'pelatih.satu',password:'12345678'
     });
     const staffId = addStaff.payload.id;
+    const staffPassCards = await request('/api/team/pass-cards', {}, firstCookie);
+    assert.equal(staffPassCards.response.status, 200);
+    const newCoachCard = staffPassCards.payload.cards.find(card =>
+      card.member_type === 'coach' && card.member_name === 'Pelatih Satu'
+    );
+    assert.ok(newCoachCard, 'adding team staff should create an ID Card immediately');
     const addOfficial = await request('/api/team/staff', {
       method: 'POST',
       body: JSON.stringify({ name: 'Ofisial Satu', role: 'Ofisial', position: 'Manajer Tim' })
@@ -359,6 +387,14 @@ test('team accounts manage a private roster and publish their team profile', asy
     }, firstCookie);
     assert.equal(updateStaff.response.status, 200);
     assert.equal(updateStaff.payload.name, 'Pelatih Diperbarui');
+    const updatedCoachToken = await request('/api/team/pass-cards/batch', {
+      method: 'POST',
+      body: JSON.stringify({ member_ids: [newCoachCard.id] })
+    }, firstCookie);
+    assert.equal(updatedCoachToken.response.status, 200);
+    const updatedCoachCard = await request(`/api/pass/card/${updatedCoachToken.payload.tokens[0]}`, {}, firstCookie);
+    assert.equal(updatedCoachCard.payload.member.member_name, 'Pelatih Diperbarui');
+    assert.equal(updatedCoachCard.payload.member.position, 'Pelatih Utama');
     const invalidStaffEdit = await request(`/api/team/staff/${staffId}`, {
       method: 'PUT',
       body: JSON.stringify({ name: 'Staf Salah', role: 'Manajer', position: 'Manajer' })
@@ -574,6 +610,14 @@ test('team accounts manage a private roster and publish their team profile', asy
       adminLogin.cookie
     );
     assert.equal(approveRegistration.response.status, 200);
+    const approvedPassCards = await request('/api/team/pass-cards', {}, firstCookie);
+    assert.equal(approvedPassCards.response.status, 200);
+    const approvedPlayerPass = approvedPassCards.payload.cards.find(card => card.member_name === 'Pemain Diperbarui');
+    const approvedCoachPass = approvedPassCards.payload.cards.find(card => card.member_name === 'Pelatih Diperbarui');
+    assert.ok(approvedPlayerPass, JSON.stringify(approvedPassCards.payload.cards));
+    assert.ok(approvedCoachPass, JSON.stringify(approvedPassCards.payload.cards));
+    assert.equal(approvedPlayerPass.card_enabled, true);
+    assert.equal(approvedCoachPass.card_enabled, true);
     const registeredEvent = await request(`/api/public/events/${activityEventId}`);
     assert.equal(registeredEvent.response.status, 200);
     assert.equal(registeredEvent.payload.participants.length, 1);

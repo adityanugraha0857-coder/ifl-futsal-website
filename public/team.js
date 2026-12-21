@@ -12,7 +12,7 @@
   const validTeamName = value => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 100;
   const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
   const maxPlayerPhotoSize = 2 * 1024 * 1024;
-  const state = { team: null, openEvents: [], deleteAction: null };
+  const state = { team: null, teamPassCards: [], openEvents: [], deleteAction: null };
   const message = (selector, text, error = false) => {
     const node = $(selector);
     node.textContent = text;
@@ -45,6 +45,7 @@
         throw new Error('Respons JSON dari server tidak valid. Muat ulang halaman dan coba lagi.');
       }
     }
+    await loadTeamPassCards();
     if (!response.ok) {
       const error = new Error(result.error || 'Permintaan gagal. Silakan coba lagi.');
       error.status = response.status;
@@ -97,6 +98,52 @@
         <button class="mini-btn" type="button" data-edit-staff="${member.id}" aria-label="Edit ${escapeHtml(member.name)}">EDIT</button>
         <button class="mini-btn delete" type="button" data-delete-staff="${member.id}" aria-label="Hapus ${escapeHtml(member.name)}">HAPUS</button>
       </article>`).join('') : '<p class="team-list-empty">Belum ada pelatih atau ofisial.</p>';
+  }
+  function renderTeamPassCards() {
+    const cards = state.teamPassCards;
+    const list = $('#teamPassCardList');
+    list.innerHTML = cards.length ? cards.map(card => `
+      <label class="team-registration-choice${card.downloadable ? '' : ' is-ineligible'}">
+        <input type="checkbox" data-team-pass-card value="${card.id}" ${card.downloadable ? '' : 'disabled'} aria-label="Pilih ID Card ${escapeHtml(card.member_name)}">
+        <span><strong>${escapeHtml(card.member_name)}</strong>
+          <small>${escapeHtml(card.member_type === 'player' ? 'PEMAIN' : card.member_type === 'coach' ? 'PELATIH' : 'OFISIAL')} · ${card.jersey_number === null ? '' : `#${escapeHtml(card.jersey_number)} · `}${escapeHtml(card.position || '—')}</small>
+          <small>${card.card_enabled && card.status === 'active' && card.approved
+            ? 'ID CARD AKTIF'
+            : card.approved
+              ? 'ID CARD DINONAKTIFKAN ADMIN'
+              : 'ID CARD PRIVAT · MENUNGGU PERSETUJUAN ROSTER'}</small>
+        </span>
+      </label>`).join('') : '';
+    $('#teamPassCardStatus').textContent = cards.length
+      ? `${cards.length} ID Card anggota tim tersedia. Kartu privat belum ditampilkan ke publik sampai roster disetujui admin.`
+      : 'Belum ada pemain atau staf di profil tim.';
+    $('#teamPassSelectAll').disabled = !cards.some(card => card.downloadable);
+    $('#teamPassSelectAll').checked = false;
+    $('#teamPassDownloadSelected').disabled = true;
+  }
+  async function loadTeamPassCards() {
+    const status = $('#teamPassCardStatus');
+    status.textContent = 'Memuat ID Card...';
+    try {
+      const result = await request('/api/team/pass-cards', {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store'
+      });
+      state.teamPassCards = Array.isArray(result.cards) ? result.cards : [];
+      renderTeamPassCards();
+    } catch (error) {
+      status.textContent = `ID Card gagal dimuat: ${error.message}`;
+      $('#teamPassCardList').replaceChildren();
+      $('#teamPassSelectAll').disabled = true;
+      $('#teamPassDownloadSelected').disabled = true;
+      console.error('Gagal memuat ID Card tim:', error);
+    }
+  }
+  function updateTeamPassSelection() {
+    const checkboxes = [...$('#teamPassCardList').querySelectorAll('[data-team-pass-card]:not(:disabled)')];
+    const selectedCount = checkboxes.filter(input => input.checked).length;
+    $('#teamPassSelectAll').checked = checkboxes.length > 0 && selectedCount === checkboxes.length;
+    $('#teamPassDownloadSelected').disabled = selectedCount === 0;
   }
   function selectedTeamEvent() {
     return state.openEvents.find(event => String(event.id) === $('#teamRegistrationEvent').value);
@@ -436,6 +483,7 @@
   async function loadTeam() {
     state.team = await request('/api/team/me', { headers: { Accept: 'application/json' }, cache: 'no-store' });
     renderTeam();
+    await loadTeamPassCards();
   }
   async function authenticate(url, form, messageSelector) {
     const button = $('button[type="submit"]', form);
@@ -631,6 +679,7 @@
       state.team.team_name = result.team_name;
       state.team.team_type = result.team_type;
       renderTeam();
+      await loadTeamPassCards();
       message('#profileMessage', 'Nama tim berhasil diperbarui.');
     } catch (error) {
       message('#profileMessage', error.message, true);
@@ -758,7 +807,7 @@
         ? (Number(editedPlayer?.verified) === 1
           ? (Number(state.team?.player_edit_allowed) === 1 ? 'Data pemain terverifikasi berhasil diperbarui.' : 'Nomor punggung pemain berhasil diperbarui.')
           : 'Data pemain berhasil diperbarui dan menunggu verifikasi admin.')
-        : 'Pemain berhasil ditambahkan dan menunggu verifikasi admin.');
+        : 'Pemain berhasil ditambahkan. ID Card dibuat otomatis dan tetap privat sampai roster disetujui admin.');
       if (file) {
         try {
           const photo = await request(`/api/team/players/${result.id}/photo`, { method: 'PUT', body: file });
@@ -810,6 +859,7 @@
         } catch (error) {
           message('#staffMessage', `Data staf tersimpan, tetapi foto gagal diunggah: ${error.message}. Unggah ulang saat edit.${credentialNotice}`, true);
           renderTeam();
+          await loadTeamPassCards();
           return;
         }
       }
@@ -821,7 +871,10 @@
       $('#staffSubmitButton').textContent = '+ TAMBAH STAF';
       $('#cancelStaffEdit').hidden = true;
       renderTeam();
-      message('#staffMessage', editId ? 'Data staf berhasil diperbarui.' : `Staf berhasil ditambahkan.${credentialNotice}`);
+      await loadTeamPassCards();
+      message('#staffMessage', editId
+        ? 'Data staf berhasil diperbarui.'
+        : `Staf berhasil ditambahkan. ID Card dibuat otomatis dan tetap privat sampai roster disetujui admin.${credentialNotice}`);
     } catch (error) {
       message('#staffMessage', error.message, true);
     } finally {
@@ -883,6 +936,19 @@
       ? state.team.players.find(member => member.id === id)
       : state.team.staff.find(member => member.id === id);
     if (item) openDeleteConfirmation(kind, id, kind === 'player' ? item.name : `${item.role} ${item.name}`);
+  });
+  $('#teamPassSelectAll').addEventListener('change', event => {
+    $('#teamPassCardList').querySelectorAll('[data-team-pass-card]').forEach(input => {
+      if (!input.disabled) input.checked = event.target.checked;
+    });
+    updateTeamPassSelection();
+  });
+  $('#teamPassCardList').addEventListener('change', updateTeamPassSelection);
+  $('#teamPassDownloadSelected').addEventListener('click', () => {
+    const memberIds = [...$('#teamPassCardList').querySelectorAll('[data-team-pass-card]:checked')]
+      .map(input => input.value);
+    if (!memberIds.length) return;
+    window.open(`/player-pass?batch=${encodeURIComponent(memberIds.join(','))}`, '_blank', 'noopener,noreferrer');
   });
   $('#teamDashboard').addEventListener('change', async event => {
     const input = event.target.closest('[data-player-photo]');
