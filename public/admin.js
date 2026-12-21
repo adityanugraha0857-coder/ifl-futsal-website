@@ -1091,9 +1091,9 @@
   $('#adminRegistrationStaff').addEventListener('change', event => {
     if (!event.target.matches('[data-admin-registration-staff]:checked')) return;
     const checked=[...$('#adminRegistrationStaff').querySelectorAll('[data-admin-registration-staff]:checked')];
-    if (checked.length>1) {
-      checked.slice(1).forEach(input=>{ input.checked=false; });
-      msg('#adminEventTeamRegistrationMessage','Hanya 1 pelatih/ofisial yang dapat didaftarkan untuk event ini.',true);
+    if (checked.length>2) {
+      checked.slice(2).forEach(input=>{ input.checked=false; });
+      msg('#adminEventTeamRegistrationMessage','Maksimal 2 pelatih/ofisial dapat didaftarkan untuk event ini.',true);
     } else {
       msg('#adminEventTeamRegistrationMessage','');
     }
@@ -1102,8 +1102,8 @@
     event.preventDefault();
     const playerIds=[...$('#adminRegistrationPlayers').querySelectorAll('[data-admin-registration-player]:checked')].map(input=>Number(input.value));
     const staffIds=[...$('#adminRegistrationStaff').querySelectorAll('[data-admin-registration-staff]:checked')].map(input=>Number(input.value));
-    if(staffIds.length!==1) {
-      msg('#adminEventTeamRegistrationMessage','Pilih tepat 1 pelatih/ofisial untuk didaftarkan.',true);
+    if(staffIds.length<1 || staffIds.length>2) {
+      msg('#adminEventTeamRegistrationMessage','Pilih 1–2 pelatih/ofisial untuk didaftarkan.',true);
       return;
     }
     try {

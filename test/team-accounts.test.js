@@ -489,7 +489,7 @@ test('team accounts manage a private roster and publish their team profile', asy
       event_id: activityEventId,
       event_category: 'U-16',
       player_ids: [playerId],
-      staff_ids: [staffId]
+      staff_ids: [staffId, addOfficial.payload.id]
     };
     const unverifiedRegistration = await request('/api/team/event-registrations', {
       method: 'POST',
@@ -580,7 +580,7 @@ test('team accounts manage a private roster and publish their team profile', asy
     assert.equal(registeredEvent.payload.participants[0].name, 'Tim Satu');
     assert.equal(registeredEvent.payload.participants[0].players[0].name, 'Pemain Diperbarui');
     assert.equal(Object.prototype.hasOwnProperty.call(registeredEvent.payload.participants[0].players[0], 'nik'), false);
-    assert.equal(registeredEvent.payload.participants[0].staff.length, 1);
+    assert.equal(registeredEvent.payload.participants[0].staff.length, 2);
     const playerNamesExport = await fetch(`${baseUrl}/api/admin/events/${activityEventId}/player-names/export`, {
       headers: { Cookie: adminLogin.cookie }
     });

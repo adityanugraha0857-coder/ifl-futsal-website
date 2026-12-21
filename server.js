@@ -1639,8 +1639,8 @@ app.put('/api/public/registrations/:token/:registrationId/roster', requireLinkRe
   const maxPlayersPerTeam = db.prepare('SELECT max_players_per_team FROM events WHERE id=?')
     .get(registration.event_id)?.max_players_per_team ?? 30;
   if (!category || category !== registration.event_category || !Array.isArray(players) ||
-      players.length < 1 || players.length > maxPlayersPerTeam || !Array.isArray(staff) || staff.length !== 1) {
-    return apiError(res, `Kategori, 1–${maxPlayersPerTeam} pemain, dan tepat 1 pelatih/ofisial wajib diisi.`);
+      players.length < 1 || players.length > maxPlayersPerTeam || !Array.isArray(staff) || staff.length < 1 || staff.length > 2) {
+    return apiError(res, `Kategori, 1–${maxPlayersPerTeam} pemain, dan 1–2 pelatih/ofisial wajib diisi.`);
   }
   for (const [index, player] of players.entries()) {
     const name = capitalizeWords(player?.name, 100);
@@ -2402,8 +2402,8 @@ app.post('/api/admin/event-team-registrations', requireAdmin, (req, res, next) =
   if (!playerIds.length || playerIds.length > event.max_players_per_team) {
     return apiError(res, `Pilih 1-${event.max_players_per_team} pemain untuk event ini.`);
   }
-  if (staffIds.length !== 1) {
-    return apiError(res, 'Pilih tepat 1 pelatih/ofisial.');
+  if (!staffIds.length || staffIds.length > 2) {
+    return apiError(res, 'Pilih 1–2 pelatih/ofisial.');
   }
 
   const players = db.prepare(`SELECT id,player_name,jersey_number,position,birth_place,birth_date,photo_name
@@ -2533,9 +2533,9 @@ app.post('/api/team/event-registrations', requireTeam, (req, res) => {
     return ids.every(id => Number.isInteger(id) && id > 0) && new Set(ids).size === ids.length ? ids : null;
   };
   const playerIds = parseIds(req.body?.player_ids, event.max_players_per_team);
-  const staffIds = parseIds(req.body?.staff_ids, 1);
+  const staffIds = parseIds(req.body?.staff_ids, 2);
   if (!playerIds) return apiError(res, `Pilih 1–${event.max_players_per_team} pemain yang akan didaftarkan.`);
-  if (!staffIds || staffIds.length !== 1) return apiError(res, 'Pilih tepat 1 pelatih/ofisial yang akan didaftarkan.');
+  if (!staffIds || staffIds.length < 1 || staffIds.length > 2) return apiError(res, 'Pilih 1–2 pelatih/ofisial yang akan didaftarkan.');
 
   const players = db.prepare(`SELECT id,player_name,jersey_number,position,birth_place,birth_date,photo_name,verified
     FROM team_account_players WHERE team_account_id=? AND id IN (${playerIds.map(() => '?').join(',')})`)
@@ -4035,8 +4035,8 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, requireLi
   const players = req.body?.players;
   const staff = req.body?.staff;
   if (!Array.isArray(players) || players.length !== currentPlayers.length || players.length < 1 || players.length > 30 ||
-      !Array.isArray(staff) || staff.length !== currentStaff.length || staff.length !== 1) {
-    return apiError(res, 'Roster harus berisi 1–30 pemain dan tepat 1 pelatih/ofisial.');
+      !Array.isArray(staff) || staff.length !== currentStaff.length || staff.length < 1 || staff.length > 2) {
+    return apiError(res, 'Roster harus berisi 1–30 pemain dan 1–2 pelatih/ofisial.');
   }
   const editedPlayers = [];
   for (const [index, player] of players.entries()) {
