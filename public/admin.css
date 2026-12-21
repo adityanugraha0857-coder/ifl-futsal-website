@@ -177,6 +177,20 @@
 .team-registration-no-roster{margin:0;padding:12px 0;border-top:1px solid #302c22;color:#999283;font-size:10px}
 .team-registration-review-actions{display:flex;gap:8px;padding-top:13px}
 .team-registration-review-actions .mini-btn{min-width:88px;min-height:34px}
+.approved-event-groups{display:grid;gap:22px;margin-top:18px}
+.approved-event-group{min-width:0;padding-top:15px;border-top:1px solid #302c22}
+.approved-event-group:first-child{padding-top:0;border-top:0}
+.approved-event-group-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.approved-event-group-heading h3{margin:0;color:var(--gold);font:900 19px/1.1 var(--display)}
+.approved-event-group-heading h3:before{display:none}
+.approved-event-group-heading span{color:#999283;font-size:9px;font-weight:800}
+.approved-event-team-card{min-height:174px}
+.approved-event-team-card .admin-team-card-main{grid-template-columns:72px minmax(0,1fr);min-height:174px;padding:18px}
+.approved-event-team-card .admin-team-logo{width:72px;height:72px;border-radius:14px}
+.approved-event-team-card .admin-team-card-info b{font-size:clamp(20px,2.1vw,27px)}
+.approved-event-team-card .admin-team-card-info small{font-size:10px}
+.approved-team-detail{margin-top:18px}
+.approved-team-player-search{margin:18px 0}
 .team-registration-empty{grid-column:1/-1;margin:0;padding:18px;border:1px dashed #574a30;border-radius:10px;color:#999283;text-align:center;font-size:11px}
 .voting-admin-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:16px}
 .voting-admin-stat{padding:16px;border:1px solid #393326;border-radius:9px;background:linear-gradient(145deg,#191710,#10100e)}

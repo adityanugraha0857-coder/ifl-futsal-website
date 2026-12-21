@@ -150,8 +150,22 @@
         </div>
         <div class="admin-card">
           <h2>Tim peserta yang disetujui</h2>
-          <p class="password-hint">Pilih kartu tim untuk mengubah data tim, pemain, dan staf. Perubahan roster juga memperbarui data tim pada profil publik.</p>
-          <div id="approvedTeamRegistrationCards" class="team-registration-card-grid"></div>
+          <p class="password-hint">Tim dipisahkan per event. Cari nama tim, buka kartunya, lalu cari pemain pada roster. Perubahan roster juga memperbarui data tim pada profil publik.</p>
+          <div id="approvedTeamBrowser">
+            <div class="admin-team-search">
+              <label for="approvedTeamSearch">CARI TIM PESERTA</label>
+              <input id="approvedTeamSearch" type="search" autocomplete="off" placeholder="Nama tim...">
+            </div>
+            <div id="approvedTeamRegistrationCards" class="approved-event-groups"></div>
+          </div>
+          <section id="approvedTeamDetail" class="admin-team-detail approved-team-detail" hidden>
+            <button id="closeApprovedTeamDetail" class="mini-btn" type="button">← SEMUA TIM PESERTA</button>
+            <div class="admin-team-search approved-team-player-search">
+              <label for="approvedPlayerSearch">CARI PEMAIN DI TIM INI</label>
+              <input id="approvedPlayerSearch" type="search" autocomplete="off" placeholder="Nama pemain...">
+            </div>
+            <div id="approvedTeamDetailContent"></div>
+          </section>
           <p class="form-message" id="approvedTeamRegistrationMessage" role="status"></p>
         </div>
       </section>

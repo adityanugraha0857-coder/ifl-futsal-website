@@ -4,7 +4,7 @@
   const $$ = s => [...document.querySelectorAll(s)];
   const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtDate = v => { if(!v) return '—'; const d=new Date(`${v}T00:00:00`); return Number.isNaN(d.getTime())?v:new Intl.DateTimeFormat('id-ID',{day:'2-digit',month:'short',year:'numeric'}).format(d); };
-  const state = { events: [], matches: [], sponsors: [], team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '', registrationLineups: {} };
+  const state = { events: [], matches: [], sponsors: [], team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '', registrationLineups: {}, approvedTeamSearch: '', approvedPlayerSearch: '', selectedApprovedRegistrationId: null };
   const matchFilters = { event: 'all', category: 'all', date: 'all' };
   const logoPreviewUrls = { home: '', away: '' };
   let eventCategoryBirthYearMinimums = {};
@@ -362,20 +362,30 @@
     renderApprovedTeamRegistrationCards();
   }
   function renderApprovedTeamRegistrationCards() {
-    const registrations=state.participant_registrations.filter(registration=>registration.status==='approved');
-    $('#approvedTeamRegistrationCards').innerHTML=registrations.length?registrations.map(registration=>{
-      const roster=registration.roster||{players:[],staff:[]};
-      const categoryOptions=(state.events.find(item=>item.id===registration.event_id)?.categories||[])
-        .map(category=>`<option value="${escapeHtml(category)}"${category===registration.event_category?' selected':''}>${escapeHtml(category)}</option>`).join('');
-      const players=roster.players.map(player=>`
+    const registrations=state.participant_registrations
+      .filter(registration=>registration.status==='approved')
+      .sort((a,b)=>String(a.event_title||'Event dihapus').localeCompare(String(b.event_title||'Event dihapus'),'id')||
+        String(a.team_name||'').localeCompare(String(b.team_name||''),'id'));
+    let selected=registrations.find(registration=>registration.id===state.selectedApprovedRegistrationId);
+    if(state.selectedApprovedRegistrationId&&!selected) state.selectedApprovedRegistrationId=null;
+    if(selected) {
+      $('#approvedTeamBrowser').hidden=true;
+      $('#approvedTeamDetail').hidden=false;
+      const roster=selected.roster||{players:[],staff:[]};
+      const categories=state.events.find(item=>item.id===selected.event_id)?.categories||[];
+      const categoryOptions=categories
+        .map(category=>`<option value="${escapeHtml(category)}"${category===selected.event_category?' selected':''}>${escapeHtml(category)}</option>`).join('');
+      const playerRoster=roster.players||[];
+      const staffRoster=roster.staff||[];
+      const players=playerRoster.map(player=>`
         <div class="approved-roster-row" data-approved-player-row>
           <input type="hidden" data-member-id value="${Number(player.id)}">
           <input data-member-name value="${escapeHtml(player.name)}" maxlength="100" aria-label="Nama pemain">
           <input data-member-number type="number" min="0" max="9999" value="${escapeHtml(player.number)}" aria-label="Nomor punggung">
           <input data-member-position value="${escapeHtml(player.position||'')}" maxlength="60" aria-label="Posisi pemain" placeholder="Posisi">
-          <button type="button" class="mini-btn delete" data-remove-approved-member aria-label="Hapus pemain"${roster.players.length<=1?' disabled':''}>Hapus</button>
+          <button type="button" class="mini-btn delete" data-remove-approved-member aria-label="Hapus pemain"${playerRoster.length<=1?' disabled':''}>Hapus</button>
         </div>`).join('');
-      const staff=roster.staff.map(member=>`
+      const staff=staffRoster.map(member=>`
         <div class="approved-roster-row staff" data-approved-staff-row>
           <input type="hidden" data-member-id value="${Number(member.id)}">
           <input data-member-name value="${escapeHtml(member.name)}" maxlength="100" aria-label="Nama staf">
@@ -383,36 +393,81 @@
           <input data-member-position value="${escapeHtml(member.position||'')}" maxlength="60" aria-label="Jabatan staf" placeholder="Jabatan">
           <button type="button" class="mini-btn delete" data-remove-approved-member aria-label="Hapus staf">Hapus</button>
         </div>`).join('');
-      const logo=registration.logo_name
-        ? `<img src="/team-logos/${encodeURIComponent(registration.logo_name)}" alt="Logo ${escapeHtml(registration.team_name)}">`
-        : `<span>${escapeHtml(registration.team_name.slice(0,1).toUpperCase())}</span>`;
-      return `<article class="team-registration-review-card approved-team-card" data-approved-team-card="${registration.id}">
+      const logo=selected.logo_name
+        ? `<img src="/team-logos/${encodeURIComponent(selected.logo_name)}" alt="Logo ${escapeHtml(selected.team_name)}">`
+        : `<span>${escapeHtml(selected.team_name.slice(0,1).toUpperCase())}</span>`;
+      $('#approvedTeamDetailContent').innerHTML=`<article class="team-registration-review-card approved-team-card" data-approved-team-card="${selected.id}">
         <header class="team-registration-review-heading">
-          <div class="team-registration-review-event"><span class="eyebrow">EVENT · ${escapeHtml(registration.event_title)}</span><small>${escapeHtml(registration.event_category)}</small></div>
+          <div class="team-registration-review-event"><span class="eyebrow">EVENT · ${escapeHtml(selected.event_title)}</span><small>${escapeHtml(selected.event_category)}</small></div>
           <span class="team-registration-review-logo">${logo}</span>
         </header>
-        <form data-approved-team-form="${registration.id}">
+        <form data-approved-team-form="${selected.id}">
           <div class="approved-team-fields">
-            <label>NAMA TIM<input name="team_name" required maxlength="100" value="${escapeHtml(registration.team_name)}"></label>
+            <label>NAMA TIM<input name="team_name" required maxlength="100" value="${escapeHtml(selected.team_name)}"></label>
             <label>KATEGORI<select name="event_category" required>${categoryOptions}</select></label>
           </div>
           <section class="approved-roster-editor">
-            <h4>PEMAIN <span>${roster.players.length}</span></h4>
+            <h4>PEMAIN <span>${playerRoster.length}</span></h4>
             <div data-approved-players>${players||'<p class="team-registration-empty">Belum ada pemain.</p>'}</div>
             <button type="button" class="mini-btn" data-add-approved-player>+ TAMBAH PEMAIN</button>
           </section>
           <section class="approved-roster-editor">
-            <h4>PELATIH &amp; OFISIAL <span>${roster.staff.length}</span></h4>
+            <h4>PELATIH &amp; OFISIAL <span>${staffRoster.length}</span></h4>
             <div data-approved-staff>${staff||'<p class="team-registration-empty">Belum ada staf.</p>'}</div>
             <button type="button" class="mini-btn" data-add-approved-staff>+ TAMBAH STAF</button>
           </section>
           <div class="approved-team-actions">
             <button class="mini-btn" type="submit">SIMPAN PERUBAHAN</button>
-            <button class="mini-btn delete" type="button" data-delete-approved-team="${registration.id}">HAPUS TIM</button>
+            <button class="mini-btn delete" type="button" data-delete-approved-team="${selected.id}">HAPUS TIM</button>
           </div>
         </form>
       </article>`;
-    }).join(''):'<p class="team-registration-empty">Belum ada tim peserta yang disetujui.</p>';
+      filterApprovedTeamPlayers();
+      return;
+    }
+
+    $('#approvedTeamBrowser').hidden=false;
+    $('#approvedTeamDetail').hidden=true;
+    const query=String(state.approvedTeamSearch||'').trim().toLocaleLowerCase('id-ID');
+    const filtered=registrations.filter(registration=>
+      !query||String(registration.team_name||'').toLocaleLowerCase('id-ID').includes(query));
+    const groups=new Map();
+    for(const registration of filtered) {
+      const eventId=String(registration.event_id??'unknown');
+      if(!groups.has(eventId)) groups.set(eventId,[]);
+      groups.get(eventId).push(registration);
+    }
+    $('#approvedTeamRegistrationCards').innerHTML=groups.size?[...groups.values()].map(eventRegistrations=>{
+      const eventTitle=eventRegistrations[0].event_title||'Event dihapus';
+      const cards=eventRegistrations.map(registration=>{
+        const players=registration.roster?.players||[];
+        const staff=registration.roster?.staff||[];
+        const logo=registration.logo_name
+          ? `<img src="/team-logos/${encodeURIComponent(registration.logo_name)}" alt="Logo ${escapeHtml(registration.team_name)}" loading="lazy">`
+          : `<span class="admin-team-logo-empty">${escapeHtml(registration.team_name.trim().slice(0,2).toLocaleUpperCase('id-ID')||'T')}</span>`;
+        return `<article class="admin-team-card approved-event-team-card">
+          <button class="admin-team-card-main" type="button" data-open-approved-team="${registration.id}" aria-label="Buka tim ${escapeHtml(registration.team_name)}">
+            <span class="admin-team-logo">${logo}</span>
+            <span class="admin-team-card-info"><b>${escapeHtml(registration.team_name)}</b><small>${escapeHtml(registration.event_category||'Tanpa kategori')}</small></span>
+            <span class="admin-team-counts"><b>${players.length} PEMAIN</b><b>${staff.length} STAF</b></span>
+            <span class="admin-team-open">BUKA <b>↗</b></span>
+          </button>
+        </article>`;
+      }).join('');
+      return `<section class="approved-event-group">
+        <header class="approved-event-group-heading"><h3>${escapeHtml(eventTitle)}</h3><span>${eventRegistrations.length} tim disetujui</span></header>
+        <div class="admin-team-grid">${cards}</div>
+      </section>`;
+    }).join(''):registrations.length
+      ?'<p class="team-registration-empty">Nama tim tidak ditemukan.</p>'
+      :'<p class="team-registration-empty">Belum ada tim peserta yang disetujui.</p>';
+  }
+  function filterApprovedTeamPlayers() {
+    const query=String(state.approvedPlayerSearch||'').trim().toLocaleLowerCase('id-ID');
+    $('#approvedTeamDetailContent').querySelectorAll('[data-approved-player-row]').forEach(row=>{
+      const name=row.querySelector('[data-member-name]').value.toLocaleLowerCase('id-ID');
+      row.hidden=Boolean(query&&!name.includes(query));
+    });
   }
   function renderSponsors() {
     const sponsors=Array.isArray(state.sponsors)?state.sponsors:[];
@@ -1215,118 +1270,6 @@
         team_account_player_id:player.id,name:player.name,number:player.number,position:player.position,
         birth_place:player.birth_place,birth_date:player.birth_date,photo:player.photo_name,verified:Number(player.verified)===1
       });
-      $('#approvedTeamRegistrationCards').addEventListener('click',async event=>{
-        const card=event.target.closest('[data-approved-team-card]');
-        if(!card)return;
-        const registrationId=Number(card.dataset.approvedTeamCard);
-        const registration=state.participant_registrations.find(item=>item.id===registrationId);
-        const remove=event.target.closest('[data-remove-approved-member]');
-        if(remove){
-          const playerRow=remove.closest('[data-approved-player-row]');
-          const staffRow=remove.closest('[data-approved-staff-row]');
-          const row=playerRow||staffRow;
-          const list=row?.parentElement;
-          if(playerRow&&list.querySelectorAll('[data-approved-player-row]').length<=1){
-            msg('#approvedTeamRegistrationMessage','Tim harus memiliki minimal satu pemain.',true);
-            return;
-          }
-          row?.remove();
-          if(list){
-            const remaining=list.querySelectorAll(playerRow?'[data-approved-player-row]':'[data-approved-staff-row]');
-            list.closest('.approved-roster-editor')?.querySelector('h4 span')?.replaceChildren(
-              document.createTextNode(String(remaining.length))
-            );
-            if(playerRow&&remaining.length===1){
-              remaining[0].querySelector('[data-remove-approved-member]').disabled=true;
-            }
-          }
-          return;
-        }
-        if(event.target.closest('[data-add-approved-player]')){
-          const list=card.querySelector('[data-approved-players]');
-          const maxPlayers=Number(state.events.find(item=>item.id===registration?.event_id)?.max_players_per_team)||30;
-          if(list.querySelectorAll('[data-approved-player-row]').length>=maxPlayers){
-            msg('#approvedTeamRegistrationMessage',`Maksimal ${maxPlayers} pemain dalam satu tim.`,true);return;
-          }
-          if(!list.querySelector('[data-approved-player-row]'))list.replaceChildren();
-          list.insertAdjacentHTML('beforeend',`<div class="approved-roster-row" data-approved-player-row>
-            <input type="hidden" data-member-id value="">
-            <input data-member-name required maxlength="100" aria-label="Nama pemain baru" placeholder="Nama pemain">
-            <input data-member-number type="number" min="0" max="9999" required aria-label="Nomor punggung" placeholder="Nomor">
-            <input data-member-position required maxlength="60" aria-label="Posisi pemain" placeholder="Posisi">
-            <button type="button" class="mini-btn delete" data-remove-approved-member>Hapus</button>
-          </div>`);
-          const rows=list.querySelectorAll('[data-approved-player-row]');
-          rows.forEach(row=>{row.querySelector('[data-remove-approved-member]').disabled=rows.length===1;});
-          list.closest('.approved-roster-editor')?.querySelector('h4 span')?.replaceChildren(document.createTextNode(String(rows.length)));
-          return;
-        }
-        if(event.target.closest('[data-add-approved-staff]')){
-          const list=card.querySelector('[data-approved-staff]');
-          if(list.querySelectorAll('[data-approved-staff-row]').length>=10){
-            msg('#approvedTeamRegistrationMessage','Maksimal 10 staf dalam satu tim.',true);return;
-          }
-          if(!list.querySelector('[data-approved-staff-row]'))list.replaceChildren();
-          list.insertAdjacentHTML('beforeend',`<div class="approved-roster-row staff" data-approved-staff-row>
-            <input type="hidden" data-member-id value="">
-            <input data-member-name required maxlength="100" aria-label="Nama staf baru" placeholder="Nama staf">
-            <select data-member-role aria-label="Peran staf"><option>Pelatih</option><option>Ofisial</option></select>
-            <input data-member-position required maxlength="60" aria-label="Jabatan staf" placeholder="Jabatan">
-            <button type="button" class="mini-btn delete" data-remove-approved-member>Hapus</button>
-          </div>`);
-          list.closest('.approved-roster-editor')?.querySelector('h4 span')?.replaceChildren(
-            document.createTextNode(String(list.querySelectorAll('[data-approved-staff-row]').length))
-          );
-          return;
-        }
-        const deleteButton=event.target.closest('[data-delete-approved-team]');
-        if(deleteButton){
-          if(!registration||!confirm(`Hapus tim ${registration.team_name} dari event? Roster peserta juga akan dihapus.`))return;
-          deleteButton.disabled=true;
-          try{
-            await api(`/api/admin/participant-registrations/${registrationId}`,{method:'DELETE'});
-            await refreshData();
-            msg('#approvedTeamRegistrationMessage','Tim dan roster berhasil dihapus.');
-          }catch(error){
-            deleteButton.disabled=false;
-            msg('#approvedTeamRegistrationMessage',error.message,true);
-          }
-        }
-      });
-      $('#approvedTeamRegistrationCards').addEventListener('submit',async event=>{
-        const form=event.target.closest('[data-approved-team-form]');
-        if(!form)return;
-        event.preventDefault();
-        const collectRows=(selector,kind)=>[...form.querySelectorAll(selector)].map(row=>({
-          id:row.querySelector('[data-member-id]').value||undefined,
-          name:row.querySelector('[data-member-name]').value,
-          ...(kind==='player'?{
-            number:row.querySelector('[data-member-number]').value,
-            position:row.querySelector('[data-member-position]').value
-          }:{
-            role:row.querySelector('[data-member-role]').value,
-            position:row.querySelector('[data-member-position]').value
-          })
-        }));
-        const submit=form.querySelector('[type="submit"]');
-        submit.disabled=true;
-        try{
-          await api(`/api/admin/participant-registrations/${form.dataset.approvedTeamForm}/roster`,{
-            method:'PUT',
-            body:json({
-              team_name:form.elements.team_name.value,
-              event_category:form.elements.event_category.value,
-              players:collectRows('[data-approved-player-row]','player'),
-              staff:collectRows('[data-approved-staff-row]','staff')
-            })
-          });
-          await refreshData();
-          msg('#approvedTeamRegistrationMessage','Data tim dan roster berhasil diperbarui.');
-        }catch(error){
-          submit.disabled=false;
-          msg('#approvedTeamRegistrationMessage',error.message,true);
-        }
-      });
       renderTeamEventRegistrationQueue();
       return;
     }
@@ -1366,6 +1309,134 @@
       msg('#teamEventRegistrationReviewMessage',error.message,true);
     }
   });
+  $('#approvedTeamRegistrationCards').addEventListener('click',event=>{
+    const button=event.target.closest('[data-open-approved-team]');
+    if(!button)return;
+    state.selectedApprovedRegistrationId=Number(button.dataset.openApprovedTeam);
+    state.approvedPlayerSearch='';
+    $('#approvedPlayerSearch').value='';
+    renderApprovedTeamRegistrationCards();
+    $('#approvedTeamDetail').scrollIntoView({behavior:'smooth',block:'start'});
+  });
+  $('#closeApprovedTeamDetail').addEventListener('click',()=>{
+    state.selectedApprovedRegistrationId=null;
+    state.approvedPlayerSearch='';
+    $('#approvedPlayerSearch').value='';
+    renderApprovedTeamRegistrationCards();
+  });
+  $('#approvedTeamDetailContent').addEventListener('click',async event=>{
+    const card=event.target.closest('[data-approved-team-card]');
+    if(!card)return;
+    const registrationId=Number(card.dataset.approvedTeamCard);
+    const registration=state.participant_registrations.find(item=>item.id===registrationId);
+    const remove=event.target.closest('[data-remove-approved-member]');
+    if(remove){
+      const playerRow=remove.closest('[data-approved-player-row]');
+      const staffRow=remove.closest('[data-approved-staff-row]');
+      const row=playerRow||staffRow;
+      const list=row?.parentElement;
+      if(playerRow&&list.querySelectorAll('[data-approved-player-row]').length<=1){
+        msg('#approvedTeamRegistrationMessage','Tim harus memiliki minimal satu pemain.',true);
+        return;
+      }
+      row?.remove();
+      if(list){
+        const remaining=list.querySelectorAll(playerRow?'[data-approved-player-row]':'[data-approved-staff-row]');
+        list.closest('.approved-roster-editor')?.querySelector('h4 span')?.replaceChildren(
+          document.createTextNode(String(remaining.length))
+        );
+        if(playerRow&&remaining.length===1){
+          remaining[0].querySelector('[data-remove-approved-member]').disabled=true;
+        }
+      }
+      return;
+    }
+    if(event.target.closest('[data-add-approved-player]')){
+      const list=card.querySelector('[data-approved-players]');
+      const maxPlayers=Number(state.events.find(item=>item.id===registration?.event_id)?.max_players_per_team)||30;
+      if(list.querySelectorAll('[data-approved-player-row]').length>=maxPlayers){
+        msg('#approvedTeamRegistrationMessage',`Maksimal ${maxPlayers} pemain dalam satu tim.`,true);return;
+      }
+      if(!list.querySelector('[data-approved-player-row]'))list.replaceChildren();
+      list.insertAdjacentHTML('beforeend',`<div class="approved-roster-row" data-approved-player-row>
+        <input type="hidden" data-member-id value="">
+        <input data-member-name required maxlength="100" aria-label="Nama pemain baru" placeholder="Nama pemain">
+        <input data-member-number type="number" min="0" max="9999" required aria-label="Nomor punggung" placeholder="Nomor">
+        <input data-member-position required maxlength="60" aria-label="Posisi pemain" placeholder="Posisi">
+        <button type="button" class="mini-btn delete" data-remove-approved-member>Hapus</button>
+      </div>`);
+      const rows=list.querySelectorAll('[data-approved-player-row]');
+      rows.forEach(row=>{row.querySelector('[data-remove-approved-member]').disabled=rows.length===1;});
+      list.closest('.approved-roster-editor')?.querySelector('h4 span')?.replaceChildren(document.createTextNode(String(rows.length)));
+      filterApprovedTeamPlayers();
+      return;
+    }
+    if(event.target.closest('[data-add-approved-staff]')){
+      const list=card.querySelector('[data-approved-staff]');
+      if(list.querySelectorAll('[data-approved-staff-row]').length>=10){
+        msg('#approvedTeamRegistrationMessage','Maksimal 10 staf dalam satu tim.',true);return;
+      }
+      if(!list.querySelector('[data-approved-staff-row]'))list.replaceChildren();
+      list.insertAdjacentHTML('beforeend',`<div class="approved-roster-row staff" data-approved-staff-row>
+        <input type="hidden" data-member-id value="">
+        <input data-member-name required maxlength="100" aria-label="Nama staf baru" placeholder="Nama staf">
+        <select data-member-role aria-label="Peran staf"><option>Pelatih</option><option>Ofisial</option></select>
+        <input data-member-position required maxlength="60" aria-label="Jabatan staf" placeholder="Jabatan">
+        <button type="button" class="mini-btn delete" data-remove-approved-member>Hapus</button>
+      </div>`);
+      list.closest('.approved-roster-editor')?.querySelector('h4 span')?.replaceChildren(
+        document.createTextNode(String(list.querySelectorAll('[data-approved-staff-row]').length))
+      );
+      return;
+    }
+    const deleteButton=event.target.closest('[data-delete-approved-team]');
+    if(deleteButton){
+      if(!registration||!confirm(`Hapus tim ${registration.team_name} dari event? Roster peserta juga akan dihapus.`))return;
+      deleteButton.disabled=true;
+      try{
+        await api(`/api/admin/participant-registrations/${registrationId}`,{method:'DELETE'});
+        await refreshData();
+        msg('#approvedTeamRegistrationMessage','Tim dan roster berhasil dihapus.');
+      }catch(error){
+        deleteButton.disabled=false;
+        msg('#approvedTeamRegistrationMessage',error.message,true);
+      }
+    }
+  });
+  $('#approvedTeamDetailContent').addEventListener('submit',async event=>{
+    const form=event.target.closest('[data-approved-team-form]');
+    if(!form)return;
+    event.preventDefault();
+    const collectRows=(selector,kind)=>[...form.querySelectorAll(selector)].map(row=>({
+      id:row.querySelector('[data-member-id]').value||undefined,
+      name:row.querySelector('[data-member-name]').value,
+      ...(kind==='player'?{
+        number:row.querySelector('[data-member-number]').value,
+        position:row.querySelector('[data-member-position]').value
+      }:{
+        role:row.querySelector('[data-member-role]').value,
+        position:row.querySelector('[data-member-position]').value
+      })
+    }));
+    const submit=form.querySelector('[type="submit"]');
+    submit.disabled=true;
+    try{
+      await api(`/api/admin/participant-registrations/${form.dataset.approvedTeamForm}/roster`,{
+        method:'PUT',
+        body:json({
+          team_name:form.elements.team_name.value,
+          event_category:form.elements.event_category.value,
+          players:collectRows('[data-approved-player-row]','player'),
+          staff:collectRows('[data-approved-staff-row]','staff')
+        })
+      });
+      await refreshData();
+      msg('#approvedTeamRegistrationMessage','Data tim dan roster berhasil diperbarui.');
+    }catch(error){
+      submit.disabled=false;
+      msg('#approvedTeamRegistrationMessage',error.message,true);
+    }
+  });
   $('#matchesTable').addEventListener('click',async e=>{
     const edit=e.target.closest('[data-edit-match]'), del=e.target.closest('[data-delete-match]');
     if(edit) editMatch(edit.dataset.editMatch);
@@ -1373,6 +1444,14 @@
       try { await api(`/api/admin/matches/${del.dataset.deleteMatch}`,{method:'DELETE'}); await refreshData(); }
       catch(err){alert(err.message);}
     }
+  });
+  $('#approvedTeamSearch').addEventListener('input',event=>{
+    state.approvedTeamSearch=event.target.value;
+    renderApprovedTeamRegistrationCards();
+  });
+  $('#approvedPlayerSearch').addEventListener('input',event=>{
+    state.approvedPlayerSearch=event.target.value;
+    filterApprovedTeamPlayers();
   });
   $('#adminTeamSearch').addEventListener('input',event=>{
     state.teamSearch=event.target.value;
