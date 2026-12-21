@@ -163,7 +163,7 @@
       [Boolean(event && $('#teamRegistrationCategory').value), 'Pilih turnamen dan kategori'],
       [Boolean(state.team?.logo_name), 'Logo tim sudah tersedia'],
       [players >= 1 && players <= playerLimit, `Pilih 1–${playerLimit} pemain (${players}/${playerLimit})`],
-      [selectedStaff.length >= 1 && selectedStaff.length <= 2, `Pilih 1–2 pelatih/ofisial (${selectedStaff.length}/2)`]
+      [selectedStaff.length === 1, `Pilih 1 pelatih/ofisial (${selectedStaff.length}/1)`]
     ];
     $('#teamRegistrationRequirements').innerHTML = requirements.map(([complete, label]) =>
       `<li class="${complete ? 'is-complete' : ''}"><span aria-hidden="true">${complete ? '✓' : '○'}</span>${label}</li>`
@@ -198,12 +198,12 @@
         (birthYearRule.min === null || Number(birthYear) >= birthYearRule.min) &&
         (birthYearRule.max === null || Number(birthYear) <= birthYearRule.max));
       const verified = Number(player.verified) === 1;
-      const eligible = canChooseMembers && verified && meetsBirthYearRule;
+      const eligible = canChooseMembers && meetsBirthYearRule;
       const birthLabel = birthYear ? `Lahir ${birthYear}` : 'Tanggal lahir belum lengkap';
       const eligibilityLabel = !canChooseMembers
         ? `${birthLabel} · Pilih kategori terlebih dahulu`
-        : !verified ? `${birthLabel} · Belum terverifikasi admin`
-        : meetsBirthYearRule ? birthLabel : `${birthLabel} · Tidak memenuhi batas tahun lahir`;
+        : !meetsBirthYearRule ? `${birthLabel} · Tidak memenuhi batas tahun lahir`
+        : verified ? birthLabel : `${birthLabel} · Belum terverifikasi admin (tetap dapat dipilih)`;
       return `<label class="team-registration-choice${eligible ? '' : ' is-ineligible'}" data-registration-choice>
         <input type="checkbox" data-registration-player value="${player.id}"${eligible ? '' : ' disabled'}>
         <span><strong>#${escapeHtml(player.number)} · ${escapeHtml(player.name)}</strong><small>${escapeHtml(player.position || 'Pemain')} · ${escapeHtml(eligibilityLabel)}</small></span>
@@ -267,7 +267,7 @@
     const selectedStaff = state.team.staff.filter(member => staffIds.includes(member.id));
     if (!playerIds.length) return message('#teamEventRegistrationMessage', 'Pilih minimal satu pemain.', true);
     if (!staffIds.length) return message('#teamEventRegistrationMessage', 'Pilih minimal satu pelatih/ofisial.', true);
-    if (staffIds.length > 2) return message('#teamEventRegistrationMessage', 'Maksimal 2 pelatih/ofisial.', true);
+    if (staffIds.length !== 1) return message('#teamEventRegistrationMessage', 'Pilih tepat 1 pelatih/ofisial.', true);
     const button = $('#submitTeamEventRegistration');
     button.disabled = true;
     message('#teamEventRegistrationMessage', '');
@@ -590,9 +590,9 @@
       updateRegistrationSelectionCounts();
     } else if (event.target.matches('[data-registration-staff]')) {
       const selectedCount = $('#teamRegistrationStaff').querySelectorAll('[data-registration-staff]:checked').length;
-      if (event.target.checked && selectedCount > 2) {
+      if (event.target.checked && selectedCount > 1) {
         event.target.checked = false;
-        message('#teamEventRegistrationMessage', 'Maksimal 2 pelatih/ofisial dapat didaftarkan untuk event ini.', true);
+        message('#teamEventRegistrationMessage', 'Hanya 1 pelatih/ofisial dapat didaftarkan untuk event ini.', true);
       } else {
         message('#teamEventRegistrationMessage', '');
       }

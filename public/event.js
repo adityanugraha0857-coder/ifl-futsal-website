@@ -305,6 +305,7 @@
     if (!team) return;
     const playerCards = team.players.length ? team.players.map(player => {
       const stats = getPlayerStats(team, player);
+      const verified = Boolean(Number(player.verified));
       return `
         <button class="member-card player-member-card" type="button" data-player-id="${player.id}" aria-label="Lihat profil ${escapeHtml(player.name)}">
           <div class="member-photo-wrap">
@@ -313,6 +314,7 @@
           </div>
           <div class="member-card-info">
             <b class="member-name" title="${escapeHtml(capitalizeWords(player.name))}">${escapeHtml(capitalizeWords(player.name))}</b>
+            <span class="team-verification-badge${verified ? ' is-verified' : ''}">${verified ? 'TERVERIFIKASI' : 'MENUNGGU VERIFIKASI'}</span>
             <div class="player-stats">
               <span class="player-goal-stat">${stats.goals} Gol</span>
               ${stats.cards.yellow ? `<span class="player-card-indicator yellow" role="img" aria-label="Kartu kuning: ${stats.cards.yellow}" title="Kartu kuning">${stats.cards.yellow}</span>` : ''}
@@ -347,6 +349,7 @@
     const team = participants.find(item => item.players.some(player => Number(player.id) === Number(playerId)));
     const player = team?.players.find(item => Number(item.id) === Number(playerId));
     if (!team || !player) return;
+    const verified = Boolean(Number(player.verified));
     $('#playerProfileContent').innerHTML = `
       <div class="player-profile">
         ${player.photo
@@ -354,6 +357,7 @@
           : '<div class="player-profile-photo player-profile-placeholder" aria-hidden="true">PEMAIN</div>'}
         <p class="eyebrow">${escapeHtml(team.event_category || 'PESERTA EVENT')} · ${escapeHtml(team.name)}</p>
         <h2 id="playerProfileName">${escapeHtml(capitalizeWords(player.name))}</h2>
+        <span class="team-verification-badge${verified ? ' is-verified' : ''}">${verified ? 'TERVERIFIKASI' : 'MENUNGGU VERIFIKASI'}</span>
         <dl class="player-profile-details">
           <div><dt>NO. PUNGGUNG</dt><dd>#${escapeHtml(player.number ?? '—')}</dd></div>
           <div><dt>POSISI</dt><dd>${escapeHtml(player.position || 'Belum diisi')}</dd></div>

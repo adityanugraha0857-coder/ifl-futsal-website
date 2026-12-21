@@ -566,8 +566,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
           birth_info: 'Pontianak, 20 April 2009'
         }],
         staff: [
-          { name: 'Pelatih Utama', role: 'Pelatih', position: 'Pelatih kepala' },
-          { name: 'Ofisial Utama', role: 'Ofisial', position: 'Manajer tim' }
+          { name: 'Pelatih Utama', role: 'Pelatih', position: 'Pelatih kepala' }
         ]
       })
     });
@@ -581,8 +580,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
           birth_info: 'Singkawang, 21 Mei 2008'
         }],
         staff: [
-          { name: 'pelatih hasil edit', role: 'Pelatih', position: 'pelatih kepala' },
-          { name: 'ofisial hasil edit', role: 'Ofisial', position: 'manajer tim' }
+          { name: 'pelatih hasil edit', role: 'Pelatih', position: 'pelatih kepala' }
         ]
       })
     });
@@ -599,8 +597,8 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.equal(approvedTeam.players[0].position, 'Anchor');
     assert.equal(approvedTeam.players[0].birth_info, 'Singkawang, 21 Mei 2008');
     assert.ok(approvedTeam.players[0].photo);
-    assert.equal(approvedTeam.staff[1].name, 'Ofisial Hasil Edit');
-    assert.equal(approvedTeam.staff[1].position, 'Manajer Tim');
+    assert.equal(approvedTeam.staff[0].name, 'Pelatih Hasil Edit');
+    assert.equal(approvedTeam.staff[0].position, 'Pelatih Kepala');
     assert.equal((await fetch(`${baseUrl}/team-logos/${approvedTeam.players[0].photo}`)).status, 200);
     const participantsExportResponse = await fetch(
       `${baseUrl}/api/admin/events/${rosterEvent.id}/participants/export`,
@@ -616,7 +614,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.equal(categorySheet.getCell('B6').value, 'Pemain Hasil Edit');
     assert.equal(categorySheet.getCell('E6').value, 'Singkawang, 21 Mei 2008');
     assert.ok(categorySheet.getCell('F6').value);
-    assert.equal(categorySheet.getImages().length, 4);
+    assert.equal(categorySheet.getImages().length, 3);
     assert.equal(categorySheet.getCell('B9').value, 'Pelatih Hasil Edit');
     await request(`/api/admin/participant-registrations/${rosterRegistration.registration_id}/edit`, {
       method: 'PUT',
@@ -625,8 +623,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
         event_category: 'Open',
         players: [{ name: 'Pemain Hasil Edit', number: 11, position: 'Anchor', birth_info: '' }],
         staff: [
-          { name: 'Pelatih Hasil Edit', role: 'Pelatih', position: 'Pelatih Kepala' },
-          { name: 'Ofisial Hasil Edit', role: 'Ofisial', position: 'Manajer Tim' }
+          { name: 'Pelatih Hasil Edit', role: 'Pelatih', position: 'Pelatih Kepala' }
         ]
       })
     });
@@ -642,8 +639,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
           birth_info: 'pontianak, 20 APRIL 2008'
         }],
         staff: [
-          { name: 'Pelatih Hasil Edit', role: 'Pelatih', position: 'Pelatih Kepala' },
-          { name: 'Ofisial Hasil Edit', role: 'Ofisial', position: 'Manajer Tim' }
+          { name: 'Pelatih Hasil Edit', role: 'Pelatih', position: 'Pelatih Kepala' }
         ]
       })
     });
@@ -776,8 +772,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
           event_category: 'U-15',
           players: [{ name: 'Pemain Hasil Edit', number: 11, position: 'Anchor' }],
           staff: [
-            { name: 'Pelatih Hasil Edit', role: 'Pelatih', position: 'Pelatih Kepala' },
-            { name: 'Ofisial Hasil Edit', role: 'Ofisial', position: 'Manajer Tim' }
+            { name: 'Pelatih Hasil Edit', role: 'Pelatih', position: 'Pelatih Kepala' }
           ]
         })
       }
@@ -790,8 +785,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
         event_category: 'Open',
         players: [{ name: 'pemain setelah edit', number: 9999, position: 'anchor' }],
         staff: [
-          { name: 'pelatih setelah edit', role: 'Pelatih', position: 'pelatih kepala' },
-          { name: 'ofisial setelah edit', role: 'Ofisial', position: 'manajer tim' }
+          { name: 'pelatih setelah edit', role: 'Pelatih', position: 'pelatih kepala' }
         ]
       })
     });

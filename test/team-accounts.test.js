@@ -462,7 +462,7 @@ test('team accounts manage a private roster and publish their team profile', asy
         status: 'Pendaftaran Dibuka',
         start_date: '2026-01-01',
         categories: ['U-16'],
-        category_birth_year_minimums: { 'U-16': registeredBirthYear + 1 },
+        category_birth_year_minimums: { 'U-16': registeredBirthYear },
         max_players_per_team: 1
       })
     }, adminLogin.cookie);
@@ -483,20 +483,25 @@ test('team accounts manage a private roster and publish their team profile', asy
     assert.equal((await request('/api/team/open-events')).response.status, 401);
     const openEvents = await request('/api/team/open-events', {}, firstCookie);
     assert.equal(openEvents.response.status, 200);
-    assert.equal(openEvents.payload[0].category_birth_year_minimums['U-16'], registeredBirthYear + 1);
+    assert.equal(openEvents.payload[0].category_birth_year_minimums['U-16'], registeredBirthYear);
     assert.equal(openEvents.payload[0].max_players_per_team, 1);
     const registrationPayload = {
       event_id: activityEventId,
       event_category: 'U-16',
       player_ids: [playerId],
-      staff_ids: [staffId, addOfficial.payload.id]
+      staff_ids: [staffId]
     };
     const unverifiedRegistration = await request('/api/team/event-registrations', {
       method: 'POST',
       body: JSON.stringify(registrationPayload)
     }, firstCookie);
-    assert.equal(unverifiedRegistration.response.status, 409);
-    assert.match(unverifiedRegistration.payload.error, /belum terverifikasi/);
+    assert.equal(unverifiedRegistration.response.status, 202);
+    const rejectUnverifiedRegistration = await request(
+      `/api/admin/participant-registrations/${unverifiedRegistration.payload.registration_id}`,
+      { method: 'PUT', body: JSON.stringify({ status: 'rejected' }) },
+      adminLogin.cookie
+    );
+    assert.equal(rejectUnverifiedRegistration.response.status, 200);
     const verifyBeforeRegistration = await request(`/api/admin/team-players/${playerId}/verification`, {
       method: 'PUT',
       body: JSON.stringify({ verified: true })
@@ -507,16 +512,25 @@ test('team accounts manage a private roster and publish their team profile', asy
       body: JSON.stringify(registrationPayload)
     });
     assert.equal(unauthorizedRegistration.response.status, 401);
+    const tightenBirthYearRule = await request(`/api/admin/events/${activityEventId}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        title: 'Turnamen Uji',
+        category: 'Turnamen',
+        location: 'Pontianak',
+        status: 'Pendaftaran Dibuka',
+        start_date: '2026-01-01',
+        categories: ['U-16'],
+        category_birth_year_minimums: { 'U-16': registeredBirthYear + 1 },
+        max_players_per_team: 1
+      })
+    }, adminLogin.cookie);
+    assert.equal(tightenBirthYearRule.response.status, 200);
     const ineligibleRegistration = await request('/api/team/event-registrations', {
       method: 'POST',
       body: JSON.stringify(registrationPayload)
     }, firstCookie);
     assert.equal(ineligibleRegistration.response.status, 409);
-    const oneStaffRegistration = await request('/api/team/event-registrations', {
-      method: 'POST',
-      body: JSON.stringify({ ...registrationPayload, staff_ids: [staffId] })
-    }, firstCookie);
-    assert.equal(oneStaffRegistration.response.status, 409);
     assert.match(ineligibleRegistration.payload.error, /batas tahun lahir minimal/);
     const updateEligibleBirthYear = await request(`/api/admin/events/${activityEventId}`, {
       method: 'PUT',
@@ -566,7 +580,7 @@ test('team accounts manage a private roster and publish their team profile', asy
     assert.equal(registeredEvent.payload.participants[0].name, 'Tim Satu');
     assert.equal(registeredEvent.payload.participants[0].players[0].name, 'Pemain Diperbarui');
     assert.equal(Object.prototype.hasOwnProperty.call(registeredEvent.payload.participants[0].players[0], 'nik'), false);
-    assert.equal(registeredEvent.payload.participants[0].staff.length, 2);
+    assert.equal(registeredEvent.payload.participants[0].staff.length, 1);
     const playerNamesExport = await fetch(`${baseUrl}/api/admin/events/${activityEventId}/player-names/export`, {
       headers: { Cookie: adminLogin.cookie }
     });
