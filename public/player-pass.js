@@ -144,13 +144,36 @@
   }
   function showQr() { $('#qrDialog').showModal(); }
   function loadImage(src) {
-    return new Promise((resolve,reject)=>{
+    return new Promise(async resolve=>{
       if(!src) return resolve(null);
       const image=new Image();
-      image.crossOrigin='anonymous';
-      image.onload=()=>resolve(image);
-      image.onerror=()=>resolve(null);
-      image.src=src;
+      let objectUrl='';
+      image.onload=()=>{
+        if(objectUrl) setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
+        resolve(image);
+      };
+      image.onerror=()=>{
+        if(objectUrl) URL.revokeObjectURL(objectUrl);
+        resolve(null);
+      };
+      try {
+        if(src.startsWith('data:')) {
+          image.src=src;
+          return;
+        }
+        const url=new URL(src,location.href);
+        if(url.origin===location.origin) {
+          const response=await fetch(url.href,{credentials:'same-origin',cache:'no-store'});
+          if(!response.ok) throw new Error(`Gambar gagal dimuat (${response.status}).`);
+          objectUrl=URL.createObjectURL(await response.blob());
+          image.src=objectUrl;
+          return;
+        }
+        image.crossOrigin='anonymous';
+        image.src=url.href;
+      } catch {
+        resolve(null);
+      }
     });
   }
   function roundRect(context,x,y,width,height,radius) {
