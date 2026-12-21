@@ -2406,22 +2406,10 @@ app.post('/api/admin/event-team-registrations', requireAdmin, (req, res, next) =
     return apiError(res, 'Pilih 1–2 pelatih/ofisial.');
   }
 
-  const players = db.prepare(`SELECT id,player_name,jersey_number,position,birth_place,birth_date,nik,photo_name,verified
+  const players = db.prepare(`SELECT id,player_name,jersey_number,position,birth_place,birth_date,photo_name,verified
     FROM team_account_players WHERE team_account_id=? AND id IN (${playerIds.map(() => '?').join(',')})`)
     .all(teamId, ...playerIds);
   if (players.length !== playerIds.length) return apiError(res, 'Ada pemain yang tidak ditemukan pada tim tersebut.');
-  const incompleteUnverifiedPlayers = players.filter(player =>
-    Number(player.verified) !== 1 && (
-      !player.player_name || !player.position || !player.birth_place || !validBirthDate(player.birth_date) ||
-      !/^\d{16}$/.test(String(player.nik || '').trim()) || !storedLogoName(player.photo_name)
-    )
-  );
-  if (incompleteUnverifiedPlayers.length) {
-    return apiError(res, `Pemain belum dapat disetujui karena data atau foto belum lengkap: ${
-      incompleteUnverifiedPlayers.map(player => player.player_name).filter(Boolean).join(', ') ||
-      'Nama pemain tidak tersedia'
-    }.`, 409);
-  }
   const staff = db.prepare(`SELECT id,staff_name,role,position,photo_name
     FROM team_account_staff WHERE team_account_id=? AND id IN (${staffIds.map(() => '?').join(',')})`)
     .all(teamId, ...staffIds);
@@ -2458,16 +2446,6 @@ app.post('/api/admin/event-team-registrations', requireAdmin, (req, res, next) =
 
   try {
     db.transaction(() => {
-      const verifyPlayer = db.prepare(`UPDATE team_account_players
-        SET verified=1,verified_at=?,verified_by_admin_id=?
-        WHERE id=? AND team_account_id=? AND verified=0`);
-      const verifiedAt = new Date().toISOString();
-      players.forEach(player => {
-        if (Number(player.verified) !== 1) {
-          verifyPlayer.run(verifiedAt, req.session.adminId, player.id, teamId);
-          player.verified = 1;
-        }
-      });
       const registration = db.prepare(`INSERT INTO participant_registrations(
         event_id,team_account_id,team_name,logo_name,event_category,roster_required,status,reviewed_at
       ) VALUES(?,?,?,?,?,1,'approved',CURRENT_TIMESTAMP)`).run(
@@ -4242,29 +4220,6 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
         return apiError(res, `Roster tim melebihi batas ${event.max_players_per_team} pemain pada event ini.`, 409);
       }
       if (registration.team_account_id) {
-        const unverifiedPlayers = rosterPlayers.map(player => {
-          const playerId = Number(player.team_account_player_id);
-          if (!Number.isInteger(playerId) || playerId < 1) {
-            return { player_name: player.name, missing: true };
-          }
-          const source = db.prepare(`SELECT id,player_name,position,birth_place,birth_date,nik,photo_name,verified
-            FROM team_account_players WHERE id=? AND team_account_id=?`)
-            .get(playerId, registration.team_account_id);
-          if (!source) return { player_name: player.name, missing: true };
-          return Number(source.verified) !== 1 ? source : null;
-        }).filter(Boolean);
-        if (unverifiedPlayers.length) {
-          const incompletePlayers = unverifiedPlayers.filter(player =>
-            player.missing || !player.player_name || !player.position || !player.birth_place || !validBirthDate(player.birth_date) ||
-            !/^\d{16}$/.test(String(player.nik || '').trim()) || !storedLogoName(player.photo_name)
-          );
-          if (incompletePlayers.length) {
-            return apiError(res, `Pemain belum dapat disetujui karena data atau foto belum lengkap: ${
-              incompletePlayers.map(player => player.player_name).filter(Boolean).join(', ') ||
-              'Nama pemain tidak tersedia'
-            }.`, 409);
-          }
-        }
         const birthYearRule = categoryBirthYearBounds(
           parseCategoryBirthYearMinimums(event.category_birth_year_minimums)[category]
         );
@@ -4288,22 +4243,6 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
   try {
     db.transaction(() => {
       if (status === 'approved') {
-        if (registration.team_account_id && registration.roster_required) {
-          const intakeForVerification = db.prepare('SELECT players_json FROM participant_roster_intakes WHERE registration_id=?')
-            .get(registration.id);
-          if (intakeForVerification) {
-            const verifyPlayer = db.prepare(`UPDATE team_account_players
-              SET verified=1,verified_at=?,verified_by_admin_id=?
-              WHERE id=? AND team_account_id=? AND verified=0`);
-            const verifiedAt = new Date().toISOString();
-            JSON.parse(intakeForVerification.players_json).forEach(player => {
-              const playerId = Number(player.team_account_player_id);
-              if (Number.isInteger(playerId) && playerId > 0) {
-                verifyPlayer.run(verifiedAt, req.session.adminId, playerId, registration.team_account_id);
-              }
-            });
-          }
-        }
         const sortOrder = db.prepare('SELECT COALESCE(MAX(sort_order),-1)+1 AS next FROM event_teams WHERE event_id=?')
           .get(registration.event_id).next;
         const teamResult = db.prepare(`INSERT INTO event_teams(
