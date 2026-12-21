@@ -189,6 +189,7 @@
       if(document.fonts?.ready) await document.fonts.ready;
       const member=window.__iflPassMember;
       if(!member) return;
+      const active=isPassActive(member);
       const canvas=document.createElement('canvas');
       canvas.width=1200;
       canvas.height=760;
@@ -314,7 +315,6 @@
       ctx.font='900 12px Arial';
       ctx.fillText('MEMBER QR',148,704);
 
-      const active=isPassActive(member);
       ctx.fillStyle=active?'#d6ad4d':'#ff8278';
       ctx.beginPath();
       ctx.arc(820,697,8,0,Math.PI*2);
