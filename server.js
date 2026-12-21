@@ -1317,6 +1317,7 @@ function getPublicParticipants(eventId, includeStaffIds = false) {
       const { team_account_player_id, ...publicPlayer } = player;
       return {
         ...publicPlayer,
+        ...(includeStaffIds ? { team_account_player_id } : {}),
         verified: accountPlayer ? Number(accountPlayer.verified) === 1 : false
       };
     });
@@ -4269,21 +4270,42 @@ function updateApprovedEventTeamRoster(team, body, res) {
     : [];
   const playerById = new Map(existingPlayers.map(player => [Number(player.id), player]));
   const staffById = new Map(existingStaff.map(member => [Number(member.id), member]));
+  const teamAccountPlayers = new Map((team.team_account_id == null ? [] : db.prepare(`SELECT id,photo_name,birth_place,birth_date
+    FROM team_account_players WHERE team_account_id=?`).all(team.team_account_id))
+    .map(player => [Number(player.id), player]));
   const retainedPlayerIds = new Set();
+  const retainedTeamAccountPlayerIds = new Set();
   const editedPlayers = [];
   for (const [index, player] of players.entries()) {
     const rawId = player?.id;
     const playerId = rawId === undefined || rawId === null || rawId === '' ? null : Number(rawId);
     const current = playerId === null ? null : playerById.get(playerId);
+    const rawTeamAccountPlayerId = player?.team_account_player_id === undefined
+      ? current?.team_account_player_id
+      : player.team_account_player_id;
+    const teamAccountPlayerId = rawTeamAccountPlayerId === undefined ||
+      rawTeamAccountPlayerId === null || rawTeamAccountPlayerId === ''
+      ? null
+      : Number(rawTeamAccountPlayerId);
+    const teamAccountPlayer = teamAccountPlayerId === null
+      ? null
+      : teamAccountPlayers.get(teamAccountPlayerId);
     const name = capitalizeWords(player?.name, 100);
     const position = capitalizeWords(player?.position, 60);
     const number = Number(player?.number);
     if (!name || !position || !Number.isInteger(number) || number < 0 || number > 9999 ||
-        (playerId !== null && !current) || (playerId !== null && retainedPlayerIds.has(playerId))) {
+        (playerId !== null && !current) || (playerId !== null && retainedPlayerIds.has(playerId)) ||
+        (teamAccountPlayerId !== null && (!Number.isInteger(teamAccountPlayerId) ||
+          teamAccountPlayerId < 1 || !teamAccountPlayer ||
+          retainedTeamAccountPlayerIds.has(teamAccountPlayerId)))) {
       return apiError(res, `Data pemain ke-${index + 1} belum lengkap atau tidak valid.`);
     }
     if (playerId !== null) retainedPlayerIds.add(playerId);
-    editedPlayers.push({ id: playerId, current, name, number, position });
+    if (teamAccountPlayerId !== null) retainedTeamAccountPlayerIds.add(teamAccountPlayerId);
+    editedPlayers.push({
+      id: playerId, current, team_account_player_id: teamAccountPlayerId, teamAccountPlayer,
+      name, number, position
+    });
   }
   const retainedStaffIds = new Set();
   const editedStaff = [];
@@ -4328,13 +4350,18 @@ function updateApprovedEventTeamRoster(team, body, res) {
       if (!retainedStaffIds.has(Number(member.id))) db.prepare('DELETE FROM team_roster_staff WHERE id=?').run(member.id);
     }
     const updatePlayer = db.prepare(`UPDATE team_roster_players
-      SET player_name=?,jersey_number=?,position=?,sort_order=? WHERE id=? AND submission_id=?`);
+      SET player_name=?,jersey_number=?,position=?,sort_order=?,team_account_player_id=?
+      WHERE id=? AND submission_id=?`);
     const insertPlayer = db.prepare(`INSERT INTO team_roster_players(
-      submission_id,player_name,jersey_number,position,sort_order
-    ) VALUES(?,?,?,?,?)`);
+      submission_id,team_account_player_id,player_name,jersey_number,position,sort_order,
+      birth_info,birth_place,birth_date,photo_name
+    ) VALUES(?,?,?,?,?,?,?,?,?,?)`);
     editedPlayers.forEach((player, index) => {
       if (player.current) {
-        updatePlayer.run(player.name, player.number, player.position, index, player.id, submissionId);
+        updatePlayer.run(
+          player.name, player.number, player.position, index, player.team_account_player_id,
+          player.id, submissionId
+        );
         db.prepare(`UPDATE match_scorers SET player_name=?,jersey_number=? WHERE player_id=?`)
           .run(player.name, player.number, player.id);
         db.prepare(`UPDATE match_cards SET player_name=?,jersey_number=? WHERE player_id=?`)
@@ -4342,7 +4369,13 @@ function updateApprovedEventTeamRoster(team, body, res) {
         db.prepare(`UPDATE matches SET man_of_match_name=?,man_of_match_number=?
           WHERE man_of_match_player_id=?`).run(player.name, player.number, player.id);
       } else {
-        insertPlayer.run(submissionId, player.name, player.number, player.position, index);
+        const birthPlace = player.teamAccountPlayer?.birth_place || '';
+        const birthDate = player.teamAccountPlayer?.birth_date || '';
+        insertPlayer.run(
+          submissionId, player.team_account_player_id, player.name, player.number, player.position, index,
+          combinedBirthInfo('', birthPlace, birthDate), birthPlace, birthDate,
+          player.teamAccountPlayer?.photo_name || null
+        );
       }
     });
     const updateStaff = db.prepare(`UPDATE team_roster_staff

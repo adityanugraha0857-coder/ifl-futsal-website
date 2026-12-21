@@ -45,7 +45,6 @@
         throw new Error('Respons JSON dari server tidak valid. Muat ulang halaman dan coba lagi.');
       }
     }
-    await loadTeamPassCards();
     if (!response.ok) {
       const error = new Error(result.error || 'Permintaan gagal. Silakan coba lagi.');
       error.status = response.status;
@@ -601,6 +600,7 @@
       }
       closeDeleteConfirmation();
       renderTeam();
+      await loadTeamPassCards();
     } catch (error) {
       window.alert(error.message);
     } finally {
@@ -818,6 +818,7 @@
           message('#playerMessage', `Data pemain tersimpan, tetapi foto gagal diunggah: ${error.message}. Unggah ulang dari detail pemain.`, true);
         }
       }
+      await loadTeamPassCards();
     } catch (error) {
       message('#playerMessage', error.message, true);
     } finally {
@@ -966,6 +967,7 @@
       const player = state.team.players.find(item => item.id === Number(input.dataset.playerPhoto));
       if (player) player.photo_name = result.photo_name;
       renderTeam();
+      await loadTeamPassCards();
       message('#playerMessage', 'Foto pemain berhasil diperbarui.');
     } catch (error) {
       message('#playerMessage', error.message, true);

@@ -624,6 +624,7 @@ test('team accounts manage a private roster and publish their team profile', asy
     assert.equal(registeredEvent.payload.participants[0].name, 'Tim Satu');
     assert.equal(registeredEvent.payload.participants[0].players[0].name, 'Pemain Diperbarui');
     assert.equal(Object.prototype.hasOwnProperty.call(registeredEvent.payload.participants[0].players[0], 'nik'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(registeredEvent.payload.participants[0].players[0], 'team_account_player_id'), false);
     assert.equal(registeredEvent.payload.participants[0].staff.length, 2);
     const playerNamesExport = await fetch(`${baseUrl}/api/admin/events/${activityEventId}/player-names/export`, {
       headers: { Cookie: adminLogin.cookie }
@@ -791,6 +792,96 @@ test('team accounts manage a private roster and publish their team profile', asy
       body: JSON.stringify({ username: 'tim-satu', password: 'team-one-password-new-123' })
     });
     assert.equal(newPasswordLogin.response.status, 200);
+    const rosterImportDb = new Database(path.join(dataDir, 'ifl-events.sqlite'));
+    rosterImportDb.prepare('UPDATE events SET max_players_per_team=2 WHERE id=?').run(activityEventId);
+    rosterImportDb.close();
+    const beforeRosterImport = await request('/api/admin/data', {}, adminLogin.cookie);
+    const approvedTeamForImport = beforeRosterImport.payload.event_teams.find(team =>
+      team.event_id === activityEventId && team.team_account_id === teamPrivateProfile.payload.id
+    );
+    assert.ok(approvedTeamForImport);
+    assert.equal(approvedTeamForImport.players[0].team_account_player_id, playerId);
+    const adminTeamPlayers = await request('/api/admin/team-players', {}, adminLogin.cookie);
+    const importPlayer = adminTeamPlayers.payload.find(player => player.id === incompletePlayerId);
+    assert.ok(importPlayer);
+    const otherTeamImportPlayer = await request('/api/team/players', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Pemain Tim Lain',
+        number: 88,
+        position: 'Flank',
+        birth_place: 'Pontianak',
+        birth_date: dateOnly(birthDateForAge16),
+        nik: '9988776655443322'
+      })
+    }, legacyLogin.cookie);
+    assert.equal(otherTeamImportPlayer.response.status, 201);
+    const existingApprovedPlayers = approvedTeamForImport.players.map(player => ({
+      id: player.id,
+      team_account_player_id: player.team_account_player_id,
+      name: player.name,
+      number: player.number,
+      position: player.position
+    }));
+    const approvedStaff = approvedTeamForImport.staff.map(member => ({
+      id: member.id,
+      name: member.name,
+      role: member.role,
+      position: member.position
+    }));
+    const invalidRosterImport = await request(`/api/admin/event-teams/${approvedTeamForImport.id}/roster`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        team_name: approvedTeamForImport.team_name,
+        event_category: approvedTeamForImport.event_category,
+        players: [
+          ...existingApprovedPlayers,
+          { team_account_player_id: 999999999, name: 'Pemain Asing', number: 44, position: 'Flank' }
+        ],
+        staff: approvedStaff
+      })
+    }, adminLogin.cookie);
+    assert.equal(invalidRosterImport.response.status, 400);
+    const crossTeamRosterImport = await request(`/api/admin/event-teams/${approvedTeamForImport.id}/roster`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        team_name: approvedTeamForImport.team_name,
+        event_category: approvedTeamForImport.event_category,
+        players: [
+          ...existingApprovedPlayers,
+          {
+            team_account_player_id: otherTeamImportPlayer.payload.id,
+            name: 'Pemain Tim Lain',
+            number: 88,
+            position: 'Flank'
+          }
+        ],
+        staff: approvedStaff
+      })
+    }, adminLogin.cookie);
+    assert.equal(crossTeamRosterImport.response.status, 400);
+    const importedRosterPlayer = await request(`/api/admin/event-teams/${approvedTeamForImport.id}/roster`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        team_name: approvedTeamForImport.team_name,
+        event_category: approvedTeamForImport.event_category,
+        players: [
+          ...existingApprovedPlayers,
+          {
+            team_account_player_id: importPlayer.id,
+            name: importPlayer.name,
+            number: importPlayer.number,
+            position: importPlayer.position
+          }
+        ],
+        staff: approvedStaff
+      })
+    }, adminLogin.cookie);
+    assert.equal(importedRosterPlayer.response.status, 200, importedRosterPlayer.payload.error);
+    const afterRosterImport = await request('/api/admin/data', {}, adminLogin.cookie);
+    const importedTeam = afterRosterImport.payload.event_teams.find(team => team.id === approvedTeamForImport.id);
+    const importedPlayer = importedTeam.players.find(player => player.team_account_player_id === importPlayer.id);
+    assert.equal(importedPlayer.name, importPlayer.name);
     const deleteRegisteredEvent = await request(`/api/admin/events/${activityEventId}`, {
       method: 'DELETE'
     }, adminLogin.cookie);

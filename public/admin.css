@@ -152,6 +152,16 @@
 .approved-roster-row{display:grid;grid-template-columns:minmax(0,1fr) 72px minmax(75px,.8fr) auto;align-items:center;gap:5px;margin:6px 0}
 .approved-roster-row.staff{grid-template-columns:minmax(0,1fr) 90px minmax(85px,.9fr) auto}
 .approved-roster-row .mini-btn{padding:7px}
+.approved-player-picker{display:grid;gap:8px;padding:10px;border:1px solid #39352a;border-radius:8px;background:#11110e}
+.approved-player-picker[hidden]{display:none}
+.approved-player-picker>p{margin:0;color:#999283;font-size:10px}
+.approved-player-picker-list{display:grid;gap:5px;max-height:260px;overflow:auto}
+.approved-player-choice{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #302c22;border-radius:7px;background:#0d0d0b;cursor:pointer}
+.approved-player-choice input{width:16px;min-height:16px;margin:0;accent-color:var(--gold)}
+.approved-player-choice span{display:grid;gap:3px;min-width:0}
+.approved-player-choice strong{color:#f3efe5;font-size:10px;overflow-wrap:anywhere}
+.approved-player-choice small{color:#999283;font-size:9px}
+.approved-player-picker-actions{display:flex;gap:6px;flex-wrap:wrap}
 .approved-team-actions{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 @media(max-width:600px){.approved-team-fields{grid-template-columns:1fr}.approved-roster-row,.approved-roster-row.staff{grid-template-columns:minmax(0,1fr) 70px}.approved-roster-row input[data-member-position],.approved-roster-row select[data-member-role]{grid-column:1}.approved-roster-row .mini-btn{grid-column:2;grid-row:1 / span 2}}
 .team-registration-review-roster summary b{color:#c6c1b6;font-size:9px}

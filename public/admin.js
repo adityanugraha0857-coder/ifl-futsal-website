@@ -377,15 +377,25 @@
       const categoryOptions=categories
         .map(category=>`<option value="${escapeHtml(category)}"${category===selected.event_category?' selected':''}>${escapeHtml(category)}</option>`).join('');
       const playerRoster=roster.players||[];
+      const currentTeamPlayerIds=new Set(playerRoster.map(player=>Number(player.team_account_player_id)).filter(id=>id>0));
+      const availableTeamPlayers=selected.team_account_id==null?[]:(state.team_players||[]).filter(player=>
+        Number(player.team_account_id)===Number(selected.team_account_id)&&!currentTeamPlayerIds.has(Number(player.id))
+      );
       const staffRoster=roster.staff||[];
       const players=playerRoster.map(player=>`
         <div class="approved-roster-row" data-approved-player-row>
           <input type="hidden" data-member-id value="${Number(player.id)}">
+          <input type="hidden" data-team-account-player-id value="${Number(player.team_account_player_id)||''}">
           <input data-member-name value="${escapeHtml(player.name)}" maxlength="100" aria-label="Nama pemain">
           <input data-member-number type="number" min="0" max="9999" value="${escapeHtml(player.number)}" aria-label="Nomor punggung">
           <input data-member-position value="${escapeHtml(player.position||'')}" maxlength="60" aria-label="Posisi pemain" placeholder="Posisi">
           <button type="button" class="mini-btn delete" data-remove-approved-member aria-label="Hapus pemain"${playerRoster.length<=1?' disabled':''}>Hapus</button>
         </div>`).join('');
+      const playerChoices=availableTeamPlayers.length?availableTeamPlayers.map(player=>`
+        <label class="approved-player-choice">
+          <input type="checkbox" data-approved-player-choice value="${Number(player.id)}">
+          <span><strong>#${escapeHtml(player.number??'-')} · ${escapeHtml(player.name)}</strong><small>${escapeHtml(player.position||'Pemain')} · ${Number(player.verified)===1?'Terverifikasi':'Belum terverifikasi'}</small></span>
+        </label>`).join(''):'<p class="team-registration-empty" data-approved-player-empty>Tidak ada pemain lain dari profil tim ini.</p>';
       const staff=staffRoster.map(member=>`
         <div class="approved-roster-row staff" data-approved-staff-row>
           <input type="hidden" data-member-id value="${Number(member.id)}">
@@ -411,6 +421,15 @@
             <h4>PEMAIN <span>${playerRoster.length}</span></h4>
             <div data-approved-players>${players||'<p class="team-registration-empty">Belum ada pemain.</p>'}</div>
             <button type="button" class="mini-btn" data-add-approved-player>+ TAMBAH PEMAIN</button>
+            <div class="approved-player-picker" data-approved-player-picker hidden>
+              <p>Pilih pemain dari profil tim. Pemain yang sudah ada di roster ini tidak ditampilkan.</p>
+              <div class="approved-player-picker-list" data-approved-player-picker-list>${playerChoices}</div>
+              <div class="approved-player-picker-actions">
+                <button type="button" class="mini-btn" data-add-selected-approved-players${availableTeamPlayers.length?' disabled':''}>TAMBAHKAN YANG DIPILIH</button>
+                <button type="button" class="mini-btn" data-add-manual-approved-player>TAMBAH MANUAL</button>
+                <button type="button" class="mini-btn" data-close-approved-player-picker>TUTUP</button>
+              </div>
+            </div>
           </section>
           <section class="approved-roster-editor">
             <h4>PELATIH &amp; OFISIAL <span>${staffRoster.length}</span></h4>
@@ -1353,6 +1372,52 @@
       return;
     }
     if(event.target.closest('[data-add-approved-player]')){
+      const picker=card.querySelector('[data-approved-player-picker]');
+      picker.hidden=!picker.hidden;
+      return;
+    }
+    if(event.target.closest('[data-add-selected-approved-players]')){
+      const list=card.querySelector('[data-approved-players]');
+      const picker=card.querySelector('[data-approved-player-picker]');
+      const choices=[...picker.querySelectorAll('[data-approved-player-choice]:checked')];
+      if(!choices.length)return;
+      const maxPlayers=Number(state.events.find(item=>item.id===registration?.event_id)?.max_players_per_team)||30;
+      const currentCount=list.querySelectorAll('[data-approved-player-row]').length;
+      if(currentCount+choices.length>maxPlayers){
+        msg('#approvedTeamRegistrationMessage',`Maksimal ${maxPlayers} pemain dalam satu tim.`,true);return;
+      }
+      const selectedPlayers=choices.map(choice=>
+        (state.team_players||[]).find(item=>Number(item.id)===Number(choice.value))
+      );
+      if(selectedPlayers.some(player=>!player)){
+        msg('#approvedTeamRegistrationMessage','Pemain terpilih tidak ditemukan. Muat ulang data tim dan coba lagi.',true);
+        return;
+      }
+      if(!list.querySelector('[data-approved-player-row]'))list.replaceChildren();
+      for(const [index,player] of selectedPlayers.entries()){
+        const choice=choices[index];
+        list.insertAdjacentHTML('beforeend',`<div class="approved-roster-row" data-approved-player-row>
+          <input type="hidden" data-member-id value="">
+          <input type="hidden" data-team-account-player-id value="${Number(player.id)}">
+          <input data-member-name required maxlength="100" aria-label="Nama pemain" value="${escapeHtml(player.name)}">
+          <input data-member-number type="number" min="0" max="9999" required aria-label="Nomor punggung" value="${escapeHtml(player.number??'')}">
+          <input data-member-position required maxlength="60" aria-label="Posisi pemain" value="${escapeHtml(player.position||'')}">
+          <button type="button" class="mini-btn delete" data-remove-approved-member>Hapus</button>
+        </div>`);
+        choice.closest('label')?.remove();
+      }
+      picker.querySelector('[data-add-selected-approved-players]').disabled=true;
+      if(!picker.querySelector('[data-approved-player-choice]')){
+        picker.querySelector('[data-approved-player-picker-list]').innerHTML=
+          '<p class="team-registration-empty" data-approved-player-empty>Tidak ada pemain lain dari profil tim ini.</p>';
+      }
+      const rows=list.querySelectorAll('[data-approved-player-row]');
+      rows.forEach(row=>{row.querySelector('[data-remove-approved-member]').disabled=rows.length===1;});
+      list.closest('.approved-roster-editor')?.querySelector('h4 span')?.replaceChildren(document.createTextNode(String(rows.length)));
+      filterApprovedTeamPlayers();
+      return;
+    }
+    if(event.target.closest('[data-add-manual-approved-player]')){
       const list=card.querySelector('[data-approved-players]');
       const maxPlayers=Number(state.events.find(item=>item.id===registration?.event_id)?.max_players_per_team)||30;
       if(list.querySelectorAll('[data-approved-player-row]').length>=maxPlayers){
@@ -1361,6 +1426,7 @@
       if(!list.querySelector('[data-approved-player-row]'))list.replaceChildren();
       list.insertAdjacentHTML('beforeend',`<div class="approved-roster-row" data-approved-player-row>
         <input type="hidden" data-member-id value="">
+        <input type="hidden" data-team-account-player-id value="">
         <input data-member-name required maxlength="100" aria-label="Nama pemain baru" placeholder="Nama pemain">
         <input data-member-number type="number" min="0" max="9999" required aria-label="Nomor punggung" placeholder="Nomor">
         <input data-member-position required maxlength="60" aria-label="Posisi pemain" placeholder="Posisi">
@@ -1370,6 +1436,10 @@
       rows.forEach(row=>{row.querySelector('[data-remove-approved-member]').disabled=rows.length===1;});
       list.closest('.approved-roster-editor')?.querySelector('h4 span')?.replaceChildren(document.createTextNode(String(rows.length)));
       filterApprovedTeamPlayers();
+      return;
+    }
+    if(event.target.closest('[data-close-approved-player-picker]')){
+      card.querySelector('[data-approved-player-picker]').hidden=true;
       return;
     }
     if(event.target.closest('[data-add-approved-staff]')){
@@ -1412,6 +1482,7 @@
       id:row.querySelector('[data-member-id]').value||undefined,
       name:row.querySelector('[data-member-name]').value,
       ...(kind==='player'?{
+        team_account_player_id:row.querySelector('[data-team-account-player-id]')?.value||undefined,
         number:row.querySelector('[data-member-number]').value,
         position:row.querySelector('[data-member-position]').value
       }:{
@@ -1437,6 +1508,12 @@
       submit.disabled=false;
       msg('#approvedTeamRegistrationMessage',error.message,true);
     }
+  });
+  $('#approvedTeamDetailContent').addEventListener('change',event=>{
+    if(!event.target.matches('[data-approved-player-choice]'))return;
+    const picker=event.target.closest('[data-approved-player-picker]');
+    const addButton=picker?.querySelector('[data-add-selected-approved-players]');
+    if(addButton)addButton.disabled=!picker.querySelector('[data-approved-player-choice]:checked');
   });
   $('#matchesTable').addEventListener('click',async e=>{
     const edit=e.target.closest('[data-edit-match]'), del=e.target.closest('[data-delete-match]');
