@@ -648,9 +648,7 @@ if (!registrationColumns.has('team_account_id')) {
   db.exec('ALTER TABLE participant_registrations ADD COLUMN team_account_id INTEGER REFERENCES team_accounts(id) ON DELETE CASCADE');
 }
 db.exec('DROP INDEX IF EXISTS participant_registrations_account_event_idx');
-db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS participant_registrations_account_team_category_idx
-  ON participant_registrations(event_id,team_account_id,event_category,team_name COLLATE NOCASE)
-  WHERE team_account_id IS NOT NULL AND status IN ('pending','approved')`);
+db.exec('DROP INDEX IF EXISTS participant_registrations_account_team_category_idx');
 if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='team_roster_links'").get()) {
   db.exec('DELETE FROM team_roster_links');
 }
@@ -1539,14 +1537,6 @@ app.post('/api/public/registrations/:token', requireLinkRegistration, participan
   const image = logoContentTypes.get(req.get('content-type'));
   if (!image || !image.signature(req.body)) return apiError(res, 'File logo tidak valid. Gunakan PNG, JPG, atau WEBP.');
 
-  const normalizedName = name.replace(/\s+/g, ' ').toLocaleLowerCase('id-ID');
-  const approvedNames = db.prepare('SELECT team_name FROM event_teams WHERE event_id=?').all(event.id);
-  const pendingNames = db.prepare(`SELECT team_name FROM participant_registrations
-    WHERE event_id=? AND status='pending'`).all(event.id);
-  if ([...approvedNames, ...pendingNames].some(team =>
-    team.team_name.replace(/\s+/g, ' ').toLocaleLowerCase('id-ID') === normalizedName
-  )) return apiError(res, 'Nama tim ini sudah terdaftar atau sedang menunggu persetujuan.');
-
   const teamCount = db.prepare(`SELECT
     (SELECT COUNT(*) FROM event_teams WHERE event_id=?) +
     (SELECT COUNT(*) FROM participant_registrations WHERE event_id=? AND status='pending') AS count`).get(event.id, event.id).count;
@@ -1555,15 +1545,6 @@ app.post('/api/public/registrations/:token', requireLinkRegistration, participan
   const filename = `${randomUUID()}.${image.extension}`;
   try {
     await fs.promises.writeFile(path.join(TEAM_LOGOS_DIR, filename), req.body, { flag: 'wx' });
-    const duplicate = [
-      ...db.prepare('SELECT team_name FROM event_teams WHERE event_id=?').all(event.id),
-      ...db.prepare(`SELECT team_name FROM participant_registrations
-        WHERE event_id=? AND status='pending'`).all(event.id)
-    ].some(team => team.team_name.replace(/\s+/g, ' ').toLocaleLowerCase('id-ID') === normalizedName);
-    if (duplicate) {
-      await removeStoredLogo(filename);
-      return apiError(res, 'Nama tim ini sudah terdaftar atau sedang menunggu persetujuan.', 409);
-    }
     const currentCount = db.prepare(`SELECT
       (SELECT COUNT(*) FROM event_teams WHERE event_id=?) +
       (SELECT COUNT(*) FROM participant_registrations WHERE event_id=? AND status='pending') AS count`).get(event.id, event.id).count;
@@ -2434,12 +2415,6 @@ app.post('/api/admin/event-team-registrations', requireAdmin, (req, res, next) =
     }.`, 409);
   }
 
-  const existingTeams = db.prepare('SELECT team_name FROM event_teams WHERE event_id=?').all(eventId);
-  const activeRegistrations = db.prepare(`SELECT team_name FROM participant_registrations
-    WHERE event_id=? AND status IN ('pending','approved')`).all(eventId);
-  if ([...existingTeams, ...activeRegistrations].some(entry =>
-    normalizeTeamName(entry.team_name) === normalizeTeamName(team.team_name)
-  )) return apiError(res, 'Nama tim tersebut sudah terdaftar pada turnamen ini.', 409);
   if (db.prepare(`SELECT COUNT(*) AS count FROM event_teams WHERE event_id=?`).get(eventId).count >= 200) {
     return apiError(res, 'Daftar peserta event sudah mencapai batas 200 tim.', 409);
   }
@@ -2574,14 +2549,6 @@ app.post('/api/team/event-registrations', requireTeam, (req, res) => {
   const existingTeams = db.prepare(`SELECT team_name,team_account_id FROM event_teams WHERE event_id=?`).all(eventId);
   const pendingRegistrations = db.prepare(`SELECT team_name,team_account_id,event_category FROM participant_registrations
     WHERE event_id=? AND status IN ('pending','approved')`).all(eventId);
-  if ([...existingTeams, ...pendingRegistrations].some(entry =>
-    normalizeTeamName(entry.team_name) === normalizeTeamName(teamName)
-  )) return apiError(res, 'Nama tim tersebut sudah terdaftar pada turnamen ini.', 409);
-  if (pendingRegistrations.some(entry =>
-    entry.team_account_id === teamId &&
-    entry.event_category === eventCategory &&
-    normalizeTeamName(entry.team_name) === normalizeTeamName(teamName)
-  )) return apiError(res, 'Tim dan kategori ini sudah memiliki pendaftaran pada turnamen tersebut.', 409);
 
   const usedPlayerIds = new Set();
   for (const registration of db.prepare(`SELECT r.id FROM participant_registrations r
@@ -2652,9 +2619,6 @@ app.post('/api/team/event-registrations', requireTeam, (req, res) => {
       message: 'Pendaftaran terkirim dan menunggu persetujuan admin.'
     });
   } catch (error) {
-    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-      return apiError(res, 'Tim ini sudah terdaftar pada turnamen tersebut.', 409);
-    }
     throw error;
   }
 });
@@ -3988,20 +3952,12 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, requireLi
   const teamName = capitalizeWords(req.body?.team_name, 100);
   const category = validEventCategory(registration.event_id, req.body?.event_category);
   if (!teamName || !category) return apiError(res, 'Nama tim dan kategori wajib diisi.');
-  const normalizedName = normalizeTeamName(teamName);
   const matches = isApproved ? db.prepare('SELECT id,home_team,away_team FROM matches WHERE event_id=?').all(registration.event_id)
     .filter(match => normalizeTeamName(match.home_team) === normalizeTeamName(registration.team_name) ||
       normalizeTeamName(match.away_team) === normalizeTeamName(registration.team_name)) : [];
   if (isApproved && matches.length && category !== approvedTeam.event_category) {
     return apiError(res, 'Kategori tidak dapat diganti setelah tim memiliki jadwal pertandingan.', 409);
   }
-  const duplicateApproved = db.prepare('SELECT id,team_name FROM event_teams WHERE event_id=?').all(registration.event_id)
-    .some(team => team.id !== approvedTeam?.id && normalizeTeamName(team.team_name) === normalizedName);
-  const duplicatePending = db.prepare(`SELECT team_name FROM participant_registrations
-    WHERE event_id=? AND status='pending' AND id<>?`).all(registration.event_id, id)
-    .some(team => normalizeTeamName(team.team_name) === normalizedName);
-  if (duplicateApproved || duplicatePending) return apiError(res, 'Nama tim sudah digunakan pendaftar lain.');
-
   const intake = db.prepare('SELECT players_json,staff_json FROM participant_roster_intakes WHERE registration_id=?').get(id);
   const approvedSubmission = isApproved && db.prepare(`SELECT id FROM team_roster_submissions
     WHERE event_team_id=? AND status='approved' ORDER BY id DESC LIMIT 1`).get(approvedTeam.id);
@@ -4184,9 +4140,6 @@ app.put('/api/admin/participant-registrations/:id', requireAdmin, async (req, re
   if (status === 'approved') {
     const eventTeamCount = db.prepare('SELECT COUNT(*) AS count FROM event_teams WHERE event_id=?').get(registration.event_id).count;
     if (eventTeamCount >= 200) return apiError(res, 'Daftar peserta event sudah mencapai batas 200 tim.', 409);
-    const duplicate = db.prepare('SELECT team_name FROM event_teams WHERE event_id=?').all(registration.event_id)
-      .some(team => normalizeTeamName(team.team_name) === normalizeTeamName(registration.team_name));
-    if (duplicate) return apiError(res, 'Nama tim sudah ada di daftar peserta event. Tolak pendaftaran duplikat.');
     if (registration.team_account_id && registration.roster_required) {
       const intake = db.prepare('SELECT players_json FROM participant_roster_intakes WHERE registration_id=?')
         .get(registration.id);

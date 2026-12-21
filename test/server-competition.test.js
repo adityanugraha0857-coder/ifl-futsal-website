@@ -189,7 +189,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
     const submittedRegistration = await submitted.json();
     assert.match(submittedRegistration.message, /menunggu persetujuan/);
     assert.equal(Object.hasOwn(submittedRegistration, 'roster_url'), false);
-    assert.equal((await submitRegistration()).status, 400);
+    assert.equal((await submitRegistration()).status, 201);
     const rejectedSubmission = await submitRegistration('Tim Ditolak');
     assert.equal(rejectedSubmission.status, 201);
     assert.equal((await fetch(`${baseUrl}/roster/${'a'.repeat(48)}`)).status, 404);
@@ -197,7 +197,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
     let registrations = await request('/api/admin/data');
     const registration = registrations.participant_registrations.find(item => item.team_name === 'Tim Pendaftar');
     assert.equal(registration.status, 'pending');
-    assert.equal(registrations.events.find(item => item.id === event.id).pending_registration_count, 2);
+    assert.equal(registrations.events.find(item => item.id === event.id).pending_registration_count, 3);
     const privateEventData = await request(`/api/public/events/${event.id}`);
     assert.equal(privateEventData.participants.length, 0);
 
@@ -258,8 +258,8 @@ test('stores group results, creates a bracket, and advances winners automaticall
     const exported = new ExcelJS.Workbook();
     await exported.xlsx.load(Buffer.from(await exportResponse.arrayBuffer()));
     assert.equal(exported.getWorksheet('Peserta').getRow(2).getCell(1).value, 'Tim Pendaftar');
-    assert.equal(exported.getWorksheet('Peserta').getRow(3).getCell(1).value, null);
-    assert.equal(exported.getWorksheet('Peserta').getImages().length, 1);
+    assert.equal(exported.getWorksheet('Peserta').getRow(3).getCell(1).value, 'Tim Pendaftar');
+    assert.equal(exported.getWorksheet('Peserta').getImages().length, 2);
     await request(`/api/admin/participant-registrations/${registration.id}`, { method: 'DELETE' });
     const eventAfterTeamRemoval = await request(`/api/public/events/${event.id}`);
     assert.equal(eventAfterTeamRemoval.participants.length, 0);
