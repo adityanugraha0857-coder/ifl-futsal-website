@@ -1348,7 +1348,7 @@
     const card=event.target.closest('[data-approved-team-card]');
     if(!card)return;
     const registrationId=Number(card.dataset.approvedTeamCard);
-    const registration=state.participant_registrations.find(item=>item.id===registrationId);
+    const registration=(state.event_teams||[]).find(item=>item.id===registrationId);
     const remove=event.target.closest('[data-remove-approved-member]');
     if(remove){
       const playerRow=remove.closest('[data-approved-player-row]');
