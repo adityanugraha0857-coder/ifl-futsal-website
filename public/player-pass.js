@@ -192,7 +192,7 @@
       const active=isPassActive(member);
       const canvas=document.createElement('canvas');
       canvas.width=1200;
-      canvas.height=760;
+      canvas.height=1000;
       const ctx=canvas.getContext('2d');
       ctx.fillStyle='#090908';
       ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -203,7 +203,7 @@
       ctx.fillRect(0,0,canvas.width,canvas.height);
       ctx.strokeStyle='#d4ae55';
       ctx.lineWidth=2;
-      roundRect(ctx,18,18,1164,724,24);
+      roundRect(ctx,18,18,1164,964,24);
       ctx.stroke();
       const [logo,photo,qr]=await Promise.all([
         loadImage('/assets/ifl-event-logo.jpeg'),
@@ -307,24 +307,27 @@
 
       ctx.strokeStyle='rgba(232,195,107,.45)';
       ctx.beginPath();
-      ctx.moveTo(55,665);
-      ctx.lineTo(1145,665);
+      ctx.moveTo(55,805);
+      ctx.lineTo(1145,805);
       ctx.stroke();
-      if(qr) ctx.drawImage(qr,55,678,82,82);
+      if(qr) ctx.drawImage(qr,55,825,110,110);
       ctx.fillStyle='#c6b789';
       ctx.font='900 12px Arial';
-      ctx.fillText('MEMBER QR',148,704);
+      ctx.fillText('MEMBER QR',55,960);
 
       ctx.fillStyle=active?'#d6ad4d':'#ff8278';
       ctx.beginPath();
-      ctx.arc(820,697,8,0,Math.PI*2);
+      ctx.arc(530,860,8,0,Math.PI*2);
       ctx.fill();
       ctx.fillStyle='#c6b789';
       ctx.font='900 12px Arial';
-      ctx.fillText('MEMBERSHIP STATUS',842,686);
+      ctx.fillText('MEMBERSHIP STATUS',552,850);
       ctx.fillStyle=active?'#f0cc61':'#ff8278';
       ctx.font='900 30px Saira Condensed, Arial';
-      ctx.fillText(active?'ACTIVE':'INACTIVE',842,720);
+      ctx.fillText(active?'ACTIVE':'INACTIVE',552,885);
+      ctx.fillStyle='#eee3c5';
+      ctx.font='800 12px Arial';
+      ctx.fillText('OFFICIAL IFL MEMBERSHIP',552,915);
 
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png',1));
       if(!blob) throw new Error('Gambar kartu gagal dibuat.');
