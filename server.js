@@ -5202,7 +5202,7 @@ function syncIflPassMembers() {
           ORDER BY id LIMIT 1`)
           .get(rosterPlayer.team_account_id, rosterPlayer.player_name, rosterPlayer.jersey_number);
       }
-      if (!player || Number(player.verified)!==1) continue;
+      if (!player) continue;
       registeredPlayerIds.add(player.id);
       addOrRefresh.run(newIflMemberCode(),'player',player.player_name,rosterPlayer.participant_team_name,
         rosterPlayer.team_account_id,'team_player',player.id,player.jersey_number,player.position,player.photo_name);
@@ -5264,12 +5264,60 @@ function syncIflPassMembers() {
         };
       }
     }
+    const registeredManualIds = new Set();
+    const publicTeams = db.prepare(`SELECT et.id,et.team_name
+      FROM event_teams et
+      WHERE et.team_account_id IS NULL`).all();
+    const publicTeamById = new Map(publicTeams.map(team => [team.id, team.team_name]));
+    const publicPlayers = db.prepare(`SELECT rp.id,rp.player_name,rp.jersey_number,rp.position,rp.photo_name,
+      rs.event_team_id
+      FROM team_roster_players rp
+      JOIN team_roster_submissions rs ON rs.id=rp.submission_id
+      JOIN event_teams et ON et.id=rs.event_team_id
+      WHERE rs.status='approved' AND et.team_account_id IS NULL`).all();
+    for (const rosterPlayer of publicPlayers) {
+      const sourceId = Number(rosterPlayer.id);
+      registeredManualIds.add(sourceId);
+      addOrRefresh.run(newIflMemberCode(),'player',rosterPlayer.player_name,
+        publicTeamById.get(rosterPlayer.event_team_id) || 'Tim Publik',null,'manual',sourceId,
+        rosterPlayer.jersey_number,rosterPlayer.position || '',rosterPlayer.photo_name);
+      const member = db.prepare(`SELECT id FROM ifl_members
+        WHERE source_type='manual' AND source_id=?`).get(sourceId);
+      if (member) {
+        const cardUrl = ensureIflPassCard(member.id);
+        if (cardUrl) issuedCards[member.id] = cardUrl;
+      }
+    }
+    const publicStaff = db.prepare(`SELECT rsf.id,rsf.staff_name,rsf.role,rsf.position,rsf.photo_name,
+      rs.event_team_id
+      FROM team_roster_staff rsf
+      JOIN team_roster_submissions rs ON rs.id=rsf.submission_id
+      JOIN event_teams et ON et.id=rs.event_team_id
+      WHERE rs.status='approved' AND et.team_account_id IS NULL`).all();
+    for (const rosterStaff of publicStaff) {
+      const sourceId = -Number(rosterStaff.id);
+      if (sourceId >= 0) continue;
+      registeredManualIds.add(sourceId);
+      const memberType = rosterStaff.role === 'Pelatih' ? 'coach' : 'official';
+      addOrRefresh.run(newIflMemberCode(),memberType,rosterStaff.staff_name,
+        publicTeamById.get(rosterStaff.event_team_id) || 'Tim Publik',null,'manual',sourceId,
+        null,rosterStaff.position || '',rosterStaff.photo_name);
+      const member = db.prepare(`SELECT id FROM ifl_members
+        WHERE source_type='manual' AND source_id=?`).get(sourceId);
+      if (member) {
+        const cardUrl = ensureIflPassCard(member.id);
+        if (cardUrl) issuedCards[member.id] = cardUrl;
+      }
+    }
     const staleTeamMembers = db.prepare(`SELECT id,source_type,source_id FROM ifl_members
-      WHERE source_type IN ('team_player','team_staff')`).all();
+      WHERE source_type IN ('team_player','team_staff')
+        OR (source_type='manual' AND source_id IS NOT NULL)`).all();
     for (const stale of staleTeamMembers) {
       const registered = stale.source_type === 'team_player'
         ? registeredPlayerIds.has(stale.source_id)
-        : registeredStaffIds.has(stale.source_id);
+        : stale.source_type === 'team_staff'
+          ? registeredStaffIds.has(stale.source_id)
+          : registeredManualIds.has(stale.source_id);
       if (!registered) {
         db.prepare(`UPDATE ifl_members SET status='inactive',updated_at=CURRENT_TIMESTAMP WHERE id=?`).run(stale.id);
         db.prepare('UPDATE ifl_member_cards SET card_enabled=0 WHERE member_id=?').run(stale.id);
@@ -5286,7 +5334,7 @@ function passMemberSourceIsValid(member) {
       FROM team_account_players p
       JOIN team_roster_players rp ON rp.team_account_player_id=p.id
       JOIN team_roster_submissions rs ON rs.id=rp.submission_id
-      WHERE p.id=? AND p.verified=1 AND rs.status='approved'
+      WHERE p.id=? AND rs.status='approved'
       UNION ALL
       SELECT 1
       FROM team_account_players p
@@ -5295,7 +5343,7 @@ function passMemberSourceIsValid(member) {
         AND rp.jersey_number=p.jersey_number
       JOIN team_roster_submissions rs ON rs.id=rp.submission_id
       JOIN event_teams et ON et.id=rs.event_team_id
-      WHERE p.id=? AND p.verified=1 AND rs.status='approved'
+      WHERE p.id=? AND rs.status='approved'
         AND et.team_account_id=p.team_account_id
       LIMIT 1`)
       .get(member.source_id, member.source_id));
@@ -5318,7 +5366,26 @@ function passMemberSourceIsValid(member) {
       LIMIT 1`)
       .get(member.source_id, member.source_id));
   }
-  return member.source_type === 'manual';
+  if (member.source_type !== 'manual') return false;
+  if (member.source_id === null) return true;
+  const sourceId = Number(member.source_id);
+  if (sourceId > 0) {
+    return Boolean(db.prepare(`SELECT 1
+      FROM team_roster_players rp
+      JOIN team_roster_submissions rs ON rs.id=rp.submission_id
+      JOIN event_teams et ON et.id=rs.event_team_id
+      WHERE rp.id=? AND rs.status='approved' AND et.team_account_id IS NULL`)
+      .get(sourceId));
+  }
+  if (sourceId < 0) {
+    return Boolean(db.prepare(`SELECT 1
+      FROM team_roster_staff rsf
+      JOIN team_roster_submissions rs ON rs.id=rsf.submission_id
+      JOIN event_teams et ON et.id=rs.event_team_id
+      WHERE rsf.id=? AND rs.status='approved' AND et.team_account_id IS NULL`)
+      .get(-sourceId));
+  }
+  return false;
 }
 function activateApprovedRosterPassCards(submissionId) {
   if (!Number.isInteger(submissionId) || submissionId < 1) return;
@@ -5532,7 +5599,7 @@ app.get('/api/admin/pass', requireAdmin, (req, res) => {
         SELECT 1 FROM team_account_players p
         JOIN team_roster_players rp ON rp.team_account_player_id=p.id
         JOIN team_roster_submissions rs ON rs.id=rp.submission_id
-        WHERE p.id=m.source_id AND p.verified=1 AND rs.status='approved'
+        WHERE p.id=m.source_id AND rs.status='approved'
       ) THEN 1
       WHEN m.source_type='team_staff' AND EXISTS(
         SELECT 1 FROM team_account_staff s
@@ -5568,7 +5635,7 @@ app.get('/api/admin/pass/members/:id', requireAdmin, (req, res) => {
         SELECT 1 FROM team_account_players p
         JOIN team_roster_players rp ON rp.team_account_player_id=p.id
         JOIN team_roster_submissions rs ON rs.id=rp.submission_id
-        WHERE p.id=m.source_id AND p.verified=1 AND rs.status='approved'
+        WHERE p.id=m.source_id AND rs.status='approved'
       ) THEN 1
       WHEN m.source_type='team_staff' AND EXISTS(
         SELECT 1 FROM team_account_staff s
