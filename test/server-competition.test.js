@@ -829,6 +829,34 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.deepEqual(updatedLeaderboard.leaderboard.Open.map(row => [row.name, row.goals]), [['Pemain Setelah Edit', 1]]);
     assert.equal(updatedLeaderboard.leaderboard.Open[0].photo, editedTeam.players[0].photo);
     assert.equal(updatedLeaderboard.matches.find(match => match.id === nextScorerMatch.id).scorers.home[0].name, 'Pemain Setelah Edit');
+    const adminRosterData = await request('/api/admin/data');
+    const approvedRegistration = adminRosterData.participant_registrations.find(item =>
+      item.id === rosterRegistration.registration_id
+    );
+    assert.ok(approvedRegistration.roster.staff[0].id);
+    await request(`/api/admin/participant-registrations/${rosterRegistration.registration_id}/roster`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        team_name: 'Tim Admin Kelola',
+        event_category: 'Open',
+        players: [
+          { id: approvedRegistration.roster.players[0].id, name: 'Pemain Setelah Edit', number: 9999, position: 'Anchor' },
+          { name: 'Pemain Tambahan', number: 12, position: 'Pivot' }
+        ],
+        staff: [{
+          id: approvedRegistration.roster.staff[0].id,
+          name: approvedRegistration.roster.staff[0].name,
+          role: approvedRegistration.roster.staff[0].role,
+          position: approvedRegistration.roster.staff[0].position
+        }]
+      })
+    });
+    const managedRoster = await request(`/api/public/events/${rosterEvent.id}`);
+    assert.equal(managedRoster.participants[0].name, 'Tim Admin Kelola');
+    assert.deepEqual(managedRoster.participants[0].players.map(player => player.name), [
+      'Pemain Setelah Edit', 'Pemain Tambahan'
+    ]);
+    assert.equal(managedRoster.participants[0].staff.length, 1);
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       const exited = once(child, 'exit');

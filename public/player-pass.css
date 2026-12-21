@@ -168,6 +168,14 @@
 .pass-member-card strong{font:900 17px/1 "Saira Condensed",sans-serif;text-transform:uppercase}
 .pass-member-card b{color:#bfb58f;font-size:9px}
 .pass-member-card em{color:#e8c36b;font-size:8px;font-style:normal;font-weight:900}
+.pass-directory-download-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 5px;padding:10px 12px;border:1px solid rgba(232,195,107,.28);border-radius:8px;background:#17140d}
+.pass-directory-download-actions label,.pass-member-actions label{display:flex;align-items:center;gap:5px;color:#c6b789;font-size:8px;font-weight:900;letter-spacing:.5px}
+.pass-directory-download-actions input,.pass-member-actions input{accent-color:#d6ad4d}
+.pass-directory-download-actions .pass-action-primary{min-height:36px;font-size:8px}
+.pass-download-hint{margin:0 0 10px;color:#a9a18b;font-size:9px}
+.pass-member-actions{display:grid;justify-items:end;gap:5px}
+.pass-member-actions a,.pass-member-actions button{padding:5px 7px;border:1px solid #6f5c2e;border-radius:5px;background:#211b0d;color:#e8c36b;font:900 8px Barlow,Arial,sans-serif;text-decoration:none;cursor:pointer}
+.pass-member-actions label{justify-self:end}
 .pass-page,.gate-page{min-height:100vh;margin:0;background:radial-gradient(ellipse at 50% 0,#26200f 0,#12110d 40%,#080807 100%);color:#fff;font-family:Barlow,Arial,sans-serif}
 .gate-main{width:min(780px,calc(100% - 32px));margin:24px auto 45px}
 .gate-login-card{width:min(430px,100%);margin:9vh auto 0;padding:27px;border:1px solid #294064;border-radius:12px;background:linear-gradient(145deg,#152540,#0e192c);box-shadow:0 20px 60px rgba(0,0,0,.3)}
@@ -221,7 +229,9 @@
   .pass-admin-member-grid{grid-template-columns:1fr}
   .pass-admin-member-meta{grid-template-columns:1fr}
   .pass-member-card{grid-template-columns:62px minmax(0,1fr)}
-  .pass-member-card em{grid-column:2}
+  .pass-member-actions{grid-column:2;justify-items:start}
+  .pass-member-actions label{justify-self:start}
+  .pass-directory-download-actions{align-items:flex-start;flex-direction:column}
   .pass-directory-heading h1{font-size:34px}
   .pass-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
   .pass-stat{padding:11px}

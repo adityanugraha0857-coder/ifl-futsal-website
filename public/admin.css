@@ -143,6 +143,17 @@
 .team-registration-review-roster summary:after{content:"+";font-size:16px;font-weight:700}
 .team-registration-review-roster[open] summary:after{content:"−"}
 .team-registration-review-roster summary span{font-size:8px;font-weight:800;letter-spacing:.8px}
+.approved-team-card form{display:grid;gap:12px}
+.approved-team-fields{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:12px 0}
+.approved-team-fields label{display:grid;gap:5px;color:#c6b789;font-size:8px;font-weight:900;letter-spacing:.7px}
+.approved-team-fields input,.approved-team-fields select,.approved-roster-row input,.approved-roster-row select{width:100%;min-width:0;min-height:36px;padding:7px 8px;border:1px solid #39352a;border-radius:6px;background:#0d0d0b;color:#fff;font:inherit;font-size:10px}
+.approved-roster-editor{display:grid;gap:7px;padding-top:10px;border-top:1px solid #302c22}
+.approved-roster-editor h4{display:flex;justify-content:space-between;margin:0;color:var(--gold);font-size:9px;letter-spacing:.7px}
+.approved-roster-row{display:grid;grid-template-columns:minmax(0,1fr) 72px minmax(75px,.8fr) auto;align-items:center;gap:5px;margin:6px 0}
+.approved-roster-row.staff{grid-template-columns:minmax(0,1fr) 90px minmax(85px,.9fr) auto}
+.approved-roster-row .mini-btn{padding:7px}
+.approved-team-actions{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+@media(max-width:600px){.approved-team-fields{grid-template-columns:1fr}.approved-roster-row,.approved-roster-row.staff{grid-template-columns:minmax(0,1fr) 70px}.approved-roster-row input[data-member-position],.approved-roster-row select[data-member-role]{grid-column:1}.approved-roster-row .mini-btn{grid-column:2;grid-row:1 / span 2}}
 .team-registration-review-roster summary b{color:#c6c1b6;font-size:9px}
 .team-registration-review-groups{display:grid;grid-template-columns:1fr;gap:10px;padding:0 0 12px}
 .team-registration-review-groups section{min-width:0}

@@ -3491,8 +3491,9 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
     ORDER BY r.created_at DESC,r.id DESC`).all().map(registration => {
     let roster = null;
     if (registration.status === 'approved') {
-      const team = db.prepare('SELECT id FROM event_teams WHERE event_id=? AND team_name=?')
-        .get(registration.event_id, registration.team_name);
+      const team = db.prepare(`SELECT id FROM event_teams
+        WHERE event_id=? AND team_name=? AND team_account_id IS ? AND event_category=?`)
+        .get(registration.event_id, registration.team_name, registration.team_account_id, registration.event_category);
       const submission = team && db.prepare(`SELECT id FROM team_roster_submissions
         WHERE event_team_id=? AND status='approved' ORDER BY id DESC LIMIT 1`).get(team.id);
       if (submission) {
@@ -3505,7 +3506,7 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
           }));
         roster = {
           players,
-          staff: db.prepare(`SELECT staff_name AS name,role,position,photo_name AS photo
+          staff: db.prepare(`SELECT id,staff_name AS name,role,position,photo_name AS photo
             FROM team_roster_staff WHERE submission_id=? ORDER BY sort_order,id`).all(submission.id)
         };
       }
@@ -3905,7 +3906,7 @@ app.delete('/api/admin/events/:id/registration-link', requireAdmin, requireLinkR
   if (!result.changes) return apiError(res, 'Event tidak ditemukan.', 404);
   res.json({ ok: true });
 });
-app.delete('/api/admin/participant-registrations/:id', requireAdmin, requireLinkRegistration, async (req, res, next) => {
+app.delete('/api/admin/participant-registrations/:id', requireAdmin, async (req, res, next) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID pendaftaran tidak valid.');
   const registration = db.prepare('SELECT * FROM participant_registrations WHERE id=?').get(id);
@@ -4064,6 +4065,138 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, requireLi
           JSON.stringify(editedStaff.map(({ id: staffId, ...member }) => member)), id);
     }
   })();
+  res.json({ ok: true });
+});
+app.put('/api/admin/participant-registrations/:id/roster', requireAdmin, (req, res) => {
+  const registrationId = Number(req.params.id);
+  if (!Number.isInteger(registrationId) || registrationId < 1) return apiError(res, 'ID pendaftaran tidak valid.');
+  const registration = db.prepare(`SELECT * FROM participant_registrations
+    WHERE id=? AND status='approved'`).get(registrationId);
+  if (!registration) return apiError(res, 'Pendaftaran tim yang disetujui tidak ditemukan.', 404);
+  const event = db.prepare('SELECT max_players_per_team FROM events WHERE id=?').get(registration.event_id);
+  if (!event) return apiError(res, 'Event untuk tim ini tidak ditemukan.', 404);
+  const teamName = capitalizeWords(req.body?.team_name, 100);
+  const category = validEventCategory(registration.event_id, req.body?.event_category);
+  const players = req.body?.players;
+  const staff = req.body?.staff;
+  if (!teamName || !category) return apiError(res, 'Nama tim dan kategori wajib diisi.');
+  if (!Array.isArray(players) || players.length < 1 || players.length > event.max_players_per_team ||
+      !Array.isArray(staff) || staff.length > 10) {
+    return apiError(res, `Roster harus berisi 1–${event.max_players_per_team} pemain dan maksimal 10 staf.`);
+  }
+  const team = db.prepare(`SELECT * FROM event_teams
+    WHERE event_id=? AND team_name=? AND team_account_id IS ? AND event_category=?`)
+    .get(registration.event_id, registration.team_name, registration.team_account_id, registration.event_category);
+  if (!team) return apiError(res, 'Kartu tim pada daftar peserta tidak ditemukan.', 404);
+  const duplicateTeam = db.prepare(`SELECT id FROM event_teams
+    WHERE event_id=? AND id<>? AND LOWER(TRIM(team_name))=LOWER(TRIM(?))`).get(
+    registration.event_id, team.id, teamName
+  );
+  if (duplicateTeam) return apiError(res, 'Nama tim tersebut sudah terdaftar pada event ini.', 409);
+  const matches = db.prepare('SELECT id,home_team,away_team FROM matches WHERE event_id=?').all(registration.event_id)
+    .filter(match => normalizeTeamName(match.home_team) === normalizeTeamName(registration.team_name) ||
+      normalizeTeamName(match.away_team) === normalizeTeamName(registration.team_name));
+  if (matches.length && category !== team.event_category) {
+    return apiError(res, 'Kategori tidak dapat diganti setelah tim memiliki jadwal pertandingan.', 409);
+  }
+  const submission = db.prepare(`SELECT id FROM team_roster_submissions
+    WHERE event_team_id=? AND status='approved' ORDER BY id DESC LIMIT 1`).get(team.id);
+  const existingPlayers = submission
+    ? db.prepare(`SELECT * FROM team_roster_players WHERE submission_id=? ORDER BY sort_order,id`).all(submission.id)
+    : [];
+  const existingStaff = submission
+    ? db.prepare(`SELECT * FROM team_roster_staff WHERE submission_id=? ORDER BY sort_order,id`).all(submission.id)
+    : [];
+  const playerById = new Map(existingPlayers.map(player => [Number(player.id), player]));
+  const staffById = new Map(existingStaff.map(member => [Number(member.id), member]));
+  const retainedPlayerIds = new Set();
+  const editedPlayers = [];
+  for (const [index, player] of players.entries()) {
+    const rawId = player?.id;
+    const playerId = rawId === undefined || rawId === null || rawId === '' ? null : Number(rawId);
+    const current = playerId === null ? null : playerById.get(playerId);
+    const name = capitalizeWords(player?.name, 100);
+    const position = capitalizeWords(player?.position, 60);
+    const number = Number(player?.number);
+    if (!name || !position || !Number.isInteger(number) || number < 0 || number > 9999 ||
+        (playerId !== null && !current) || (playerId !== null && retainedPlayerIds.has(playerId))) {
+      return apiError(res, `Data pemain ke-${index + 1} belum lengkap atau tidak valid.`);
+    }
+    if (playerId !== null) retainedPlayerIds.add(playerId);
+    editedPlayers.push({ id: playerId, current, name, number, position });
+  }
+  const retainedStaffIds = new Set();
+  const editedStaff = [];
+  for (const [index, member] of staff.entries()) {
+    const rawId = member?.id;
+    const staffId = rawId === undefined || rawId === null || rawId === '' ? null : Number(rawId);
+    const current = staffId === null ? null : staffById.get(staffId);
+    const name = capitalizeWords(member?.name, 100);
+    const position = capitalizeWords(member?.position, 60);
+    const roleValue = cleanText(member?.role, 20).toLocaleLowerCase('id-ID');
+    const role = roleValue === 'pelatih' ? 'Pelatih' : roleValue === 'ofisial' ? 'Ofisial' : '';
+    if (!name || !position || !role || (staffId !== null && !current) ||
+        (staffId !== null && retainedStaffIds.has(staffId))) {
+      return apiError(res, `Data staf ke-${index + 1} belum lengkap atau tidak valid.`);
+    }
+    if (staffId !== null) retainedStaffIds.add(staffId);
+    editedStaff.push({ id: staffId, current, name, role, position });
+  }
+  let submissionId = submission?.id || null;
+  db.transaction(() => {
+    if (!submissionId) {
+      submissionId = Number(db.prepare(`INSERT INTO team_roster_submissions(
+        event_team_id,status,reviewed_at
+      ) VALUES(?,'approved',CURRENT_TIMESTAMP)`).run(team.id).lastInsertRowid);
+    }
+    db.prepare('UPDATE participant_registrations SET team_name=?,event_category=? WHERE id=?')
+      .run(teamName, category, registrationId);
+    db.prepare('UPDATE event_teams SET team_name=?,event_category=? WHERE id=?')
+      .run(teamName, category, team.id);
+    updateApprovedTeamMatchNames(matches, registration.team_name, teamName);
+    const clearPlayerReferences = db.prepare(`UPDATE match_scorers SET player_id=NULL WHERE player_id=?`);
+    const clearCardReferences = db.prepare(`UPDATE match_cards SET player_id=NULL WHERE player_id=?`);
+    const clearManOfMatchReferences = db.prepare(`UPDATE matches SET man_of_match_player_id=NULL WHERE man_of_match_player_id=?`);
+    for (const player of existingPlayers) {
+      if (retainedPlayerIds.has(Number(player.id))) continue;
+      clearPlayerReferences.run(player.id);
+      clearCardReferences.run(player.id);
+      clearManOfMatchReferences.run(player.id);
+      db.prepare('DELETE FROM team_roster_players WHERE id=?').run(player.id);
+    }
+    for (const member of existingStaff) {
+      if (!retainedStaffIds.has(Number(member.id))) db.prepare('DELETE FROM team_roster_staff WHERE id=?').run(member.id);
+    }
+    const updatePlayer = db.prepare(`UPDATE team_roster_players
+      SET player_name=?,jersey_number=?,position=?,sort_order=? WHERE id=? AND submission_id=?`);
+    const insertPlayer = db.prepare(`INSERT INTO team_roster_players(
+      submission_id,player_name,jersey_number,position,sort_order
+    ) VALUES(?,?,?,?,?)`);
+    editedPlayers.forEach((player, index) => {
+      if (player.current) {
+        updatePlayer.run(player.name, player.number, player.position, index, player.id, submissionId);
+        db.prepare(`UPDATE match_scorers SET player_name=?,jersey_number=? WHERE player_id=?`)
+          .run(player.name, player.number, player.id);
+        db.prepare(`UPDATE match_cards SET player_name=?,jersey_number=? WHERE player_id=?`)
+          .run(player.name, player.number, player.id);
+        db.prepare(`UPDATE matches SET man_of_match_name=?,man_of_match_number=?
+          WHERE man_of_match_player_id=?`).run(player.name, player.number, player.id);
+      } else {
+        insertPlayer.run(submissionId, player.name, player.number, player.position, index);
+      }
+    });
+    const updateStaff = db.prepare(`UPDATE team_roster_staff
+      SET staff_name=?,role=?,position=?,sort_order=? WHERE id=? AND submission_id=?`);
+    const insertStaff = db.prepare(`INSERT INTO team_roster_staff(
+      submission_id,staff_name,role,position,sort_order
+    ) VALUES(?,?,?,?,?)`);
+    editedStaff.forEach((member, index) => {
+      if (member.current) updateStaff.run(member.name, member.role, member.position, index, member.id, submissionId);
+      else insertStaff.run(submissionId, member.name, member.role, member.position, index);
+    });
+  })();
+  syncIflPassMembers();
+  activateApprovedRosterPassCards(submissionId);
   res.json({ ok: true });
 });
 app.put('/api/admin/participant-registrations/:id/lineup', requireAdmin, (req, res) => {
