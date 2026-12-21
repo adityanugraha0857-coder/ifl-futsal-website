@@ -5462,15 +5462,56 @@ function passMemberCategories(member) {
       categories.set(categoryKey,category.trim());
     }
   };
-  const teams = member.team_account_id
-    ? db.prepare(`SELECT t.event_category
-        FROM event_teams t
-        WHERE t.team_account_id=? AND TRIM(t.event_category)<> ''
-        ORDER BY t.event_id,t.id`).all(member.team_account_id)
-    : db.prepare(`SELECT t.event_category
-        FROM event_teams t
-        WHERE LOWER(TRIM(t.team_name))=LOWER(TRIM(?)) AND TRIM(t.event_category)<> ''
-        ORDER BY t.event_id,t.id`).all(member.team_name);
+  let teams = [];
+  if (member.source_type === 'team_player') {
+    teams = db.prepare(`SELECT et.event_category
+      FROM team_account_players p
+      JOIN team_roster_players rp ON rp.team_account_player_id=p.id
+        OR (rp.team_account_player_id IS NULL
+          AND LOWER(TRIM(rp.player_name))=LOWER(TRIM(p.player_name))
+          AND rp.jersey_number=p.jersey_number)
+      JOIN team_roster_submissions rs ON rs.id=rp.submission_id
+      JOIN event_teams et ON et.id=rs.event_team_id
+      WHERE p.id=? AND p.team_account_id=? AND rs.status='approved'
+        AND TRIM(et.event_category)<> ''
+      ORDER BY et.event_id,et.id`).all(member.source_id,member.team_account_id);
+  } else if (member.source_type === 'team_staff') {
+    teams = db.prepare(`SELECT et.event_category
+      FROM team_account_staff s
+      JOIN team_roster_staff rsf ON rsf.team_account_staff_id=s.id
+        OR (rsf.team_account_staff_id IS NULL
+          AND LOWER(TRIM(rsf.staff_name))=LOWER(TRIM(s.staff_name))
+          AND LOWER(TRIM(rsf.role))=LOWER(TRIM(s.role)))
+      JOIN team_roster_submissions rs ON rs.id=rsf.submission_id
+      JOIN event_teams et ON et.id=rs.event_team_id
+      WHERE s.id=? AND s.team_account_id=? AND rs.status='approved'
+        AND TRIM(et.event_category)<> ''
+      ORDER BY et.event_id,et.id`).all(member.source_id,member.team_account_id);
+  } else if (member.source_type === 'manual' && Number(member.source_id) > 0) {
+    teams = db.prepare(`SELECT et.event_category
+      FROM team_roster_players rp
+      JOIN team_roster_submissions rs ON rs.id=rp.submission_id
+      JOIN event_teams et ON et.id=rs.event_team_id
+      WHERE rp.id=? AND rs.status='approved' AND et.team_account_id IS NULL
+        AND TRIM(et.event_category)<> ''
+      ORDER BY et.event_id,et.id`).all(member.source_id);
+  } else if (member.source_type === 'manual' && Number(member.source_id) < 0) {
+    teams = db.prepare(`SELECT et.event_category
+      FROM team_roster_staff rsf
+      JOIN team_roster_submissions rs ON rs.id=rsf.submission_id
+      JOIN event_teams et ON et.id=rs.event_team_id
+      WHERE rsf.id=? AND rs.status='approved' AND et.team_account_id IS NULL
+        AND TRIM(et.event_category)<> ''
+      ORDER BY et.event_id,et.id`).all(-Number(member.source_id));
+  } else if (member.team_account_id) {
+    teams = db.prepare(`SELECT event_category FROM event_teams
+      WHERE team_account_id=? AND TRIM(event_category)<>''
+      ORDER BY event_id,id`).all(member.team_account_id);
+  } else {
+    teams = db.prepare(`SELECT event_category FROM event_teams
+      WHERE LOWER(TRIM(team_name))=LOWER(TRIM(?)) AND TRIM(event_category)<>''
+      ORDER BY event_id,id`).all(member.team_name);
+  }
   for (const team of teams) {
     addCategory(team.event_category);
   }
