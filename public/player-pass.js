@@ -147,6 +147,7 @@
     return new Promise((resolve,reject)=>{
       if(!src) return resolve(null);
       const image=new Image();
+      image.crossOrigin='anonymous';
       image.onload=()=>resolve(image);
       image.onerror=()=>resolve(null);
       image.src=src;
@@ -162,6 +163,7 @@
     button.disabled=true;
     button.textContent='MENYIAPKAN PNG...';
     try {
+      if(document.fonts?.ready) await document.fonts.ready;
       const member=window.__iflPassMember;
       if(!member) return;
       const canvas=document.createElement('canvas');
