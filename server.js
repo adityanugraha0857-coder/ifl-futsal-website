@@ -245,6 +245,8 @@ db.exec(`
     match_time TEXT NOT NULL DEFAULT '',
     home_team TEXT NOT NULL,
     away_team TEXT NOT NULL,
+    home_event_team_id INTEGER REFERENCES event_teams(id) ON DELETE SET NULL,
+    away_event_team_id INTEGER REFERENCES event_teams(id) ON DELETE SET NULL,
     home_score INTEGER,
     away_score INTEGER,
     venue TEXT NOT NULL DEFAULT '',
@@ -600,6 +602,8 @@ for (const column of ['home_logo', 'away_logo']) {
 }
 if (!matchColumns.has('event_category')) db.exec("ALTER TABLE matches ADD COLUMN event_category TEXT NOT NULL DEFAULT ''");
 for (const [column, definition] of Object.entries({
+  home_event_team_id: 'INTEGER REFERENCES event_teams(id) ON DELETE SET NULL',
+  away_event_team_id: 'INTEGER REFERENCES event_teams(id) ON DELETE SET NULL',
   phase: "TEXT NOT NULL DEFAULT 'other'",
   group_name: "TEXT NOT NULL DEFAULT ''",
   home_penalty_score: 'INTEGER',
@@ -1059,11 +1063,15 @@ function getGroupMatches(eventId, eventCategory) {
     ORDER BY group_name, match_date, match_time, id`).all(eventId, eventCategory);
 }
 function matchWinner(match) {
+  const side = matchWinnerSide(match);
+  return side ? match[`${side}_team`] : null;
+}
+function matchWinnerSide(match) {
   if (!isFinished(match)) return null;
-  if (match.home_score > match.away_score) return match.home_team;
-  if (match.away_score > match.home_score) return match.away_team;
-  if (match.home_penalty_score > match.away_penalty_score) return match.home_team;
-  if (match.away_penalty_score > match.home_penalty_score) return match.away_team;
+  if (match.home_score > match.away_score) return 'home';
+  if (match.away_score > match.home_score) return 'away';
+  if (match.home_penalty_score > match.away_penalty_score) return 'home';
+  if (match.away_penalty_score > match.home_penalty_score) return 'away';
   return null;
 }
 function getBracketProgress(eventId, eventCategory) {
@@ -1166,7 +1174,8 @@ function syncGeneratedBracket(eventId, eventCategory) {
     WHERE event_id=? AND event_category=? AND generated_bracket=1
     ORDER BY bracket_round, bracket_position, id`).all(eventId, eventCategory);
   const byId = new Map(bracketMatches.map(match => [match.id, match]));
-  const update = db.prepare(`UPDATE matches SET home_team=?,away_team=?,home_logo=?,away_logo=?,
+  const update = db.prepare(`UPDATE matches SET home_team=?,away_team=?,home_event_team_id=?,away_event_team_id=?,
+    home_logo=?,away_logo=?,
     home_score=?,away_score=?,home_penalty_score=?,away_penalty_score=?,status=? WHERE id=?`);
   let participantsChanged = false;
   for (const match of bracketMatches) {
@@ -1174,27 +1183,48 @@ function syncGeneratedBracket(eventId, eventCategory) {
       const sourceId = match[`${side}_source_match_id`];
       if (sourceId) {
         const source = byId.get(sourceId);
-        const winner = source && matchWinner(source);
-        return winner || `Pemenang ${source?.round_name || 'pertandingan'} ${source?.bracket_position || ''}`.trim();
+        const winnerSide = source && matchWinnerSide(source);
+        return winnerSide
+          ? {
+            team: source[`${winnerSide}_team`],
+            id: source[`${winnerSide}_event_team_id`] ?? null
+          }
+          : {
+            team: `Pemenang ${source?.round_name || 'pertandingan'} ${source?.bracket_position || ''}`.trim(),
+            id: null
+          };
       }
       const seed = match[`${side}_qualifier_seed`];
-      if (seed) return groupStageComplete
-        ? qualifiers[seed - 1]?.team || 'Slot kosong'
-        : 'Menunggu hasil fase grup';
-      return team;
+      if (seed) {
+        if (!groupStageComplete) return { team: 'Menunggu hasil fase grup', id: null };
+        const qualifier = qualifiers[seed - 1];
+        const teamCandidates = qualifier
+          ? getEventTeamCandidates(eventId, eventCategory, qualifier.team)
+          : [];
+        return {
+          team: qualifier?.team || 'Slot kosong',
+          id: teamCandidates.length === 1 ? teamCandidates[0].id : null
+        };
+      }
+      return { team, id: match[`${side}_event_team_id`] ?? null };
     };
-    const homeTeam = resolve('home', match.home_team);
-    const awayTeam = resolve('away', match.away_team);
-    const homeLogo = getEventTeamLogo(eventId, homeTeam);
-    const awayLogo = getEventTeamLogo(eventId, awayTeam);
-    const matchParticipantsChanged = homeTeam !== match.home_team || awayTeam !== match.away_team;
+    const home = resolve('home', match.home_team);
+    const away = resolve('away', match.away_team);
+    const homeTeam = home.team;
+    const awayTeam = away.team;
+    const homeLogo = getEventTeamLogo(eventId, homeTeam, home.id);
+    const awayLogo = getEventTeamLogo(eventId, awayTeam, away.id);
+    const matchParticipantsChanged = homeTeam !== match.home_team || awayTeam !== match.away_team ||
+      home.id !== match.home_event_team_id || away.id !== match.away_event_team_id;
     const matchLogosChanged = homeLogo !== match.home_logo || awayLogo !== match.away_logo;
     if (matchParticipantsChanged || matchLogosChanged) {
       participantsChanged = true;
-      update.run(homeTeam, awayTeam, homeLogo, awayLogo,
+      update.run(homeTeam, awayTeam, home.id, away.id, homeLogo, awayLogo,
         null, null, null, null, 'Terjadwal', match.id);
       match.home_team = homeTeam;
       match.away_team = awayTeam;
+      match.home_event_team_id = home.id;
+      match.away_event_team_id = away.id;
       match.home_logo = homeLogo;
       match.away_logo = awayLogo;
       match.home_score = null;
@@ -1359,26 +1389,121 @@ function calculatePlayerAge(birthDate) {
   const age = today.getFullYear() - birthYear - (birthdayHasPassed ? 0 : 1);
   return age >= 0 ? age : null;
 }
-function updateApprovedTeamMatchNames(matches, oldName, newName) {
-  const update = db.prepare('UPDATE matches SET home_team=?,away_team=? WHERE id=?');
+function getEventTeamCandidates(eventId, eventCategory, teamName) {
+  if (!eventId || !teamName) return [];
+  return db.prepare(`SELECT * FROM event_teams WHERE event_id=?
+    AND (event_category=? OR event_category='')`).all(eventId, eventCategory)
+    .filter(team => normalizeTeamName(team.team_name) === normalizeTeamName(teamName));
+}
+function backfillMatchEventTeamIds() {
+  const matches = db.prepare(`SELECT id,event_id,event_category,home_team,away_team,
+    home_event_team_id,away_event_team_id FROM matches WHERE event_id IS NOT NULL`).all();
+  const update = db.prepare(`UPDATE matches SET home_event_team_id=COALESCE(home_event_team_id,?),
+    away_event_team_id=COALESCE(away_event_team_id,?) WHERE id=?`);
+  const source = db.prepare(`SELECT event_team_id FROM match_roster_sources
+    WHERE match_id=? AND team_side=?`);
   for (const match of matches) {
-    update.run(
-      normalizeTeamName(match.home_team) === normalizeTeamName(oldName) ? newName : match.home_team,
-      normalizeTeamName(match.away_team) === normalizeTeamName(oldName) ? newName : match.away_team,
-      match.id
-    );
+    const ids = { home: match.home_event_team_id, away: match.away_event_team_id };
+    for (const side of ['home', 'away']) {
+      if (ids[side] != null) continue;
+      const rosterSource = source.get(match.id, side);
+      if (rosterSource && db.prepare('SELECT id FROM event_teams WHERE id=? AND event_id=?')
+        .get(rosterSource.event_team_id, match.event_id)) {
+        ids[side] = rosterSource.event_team_id;
+        continue;
+      }
+      const candidates = getEventTeamCandidates(
+        match.event_id, match.event_category, match[`${side}_team`]
+      );
+      if (candidates.length === 1) ids[side] = candidates[0].id;
+    }
+    if (ids.home !== match.home_event_team_id || ids.away !== match.away_event_team_id) {
+      update.run(ids.home, ids.away, match.id);
+    }
   }
 }
-function getEventTeamLogo(eventId, teamName) {
+function resolveMatchEventTeams(eventId, eventCategory, names, rawTeamIds) {
+  const teams = {};
+  const ids = {};
+  for (const side of ['home', 'away']) {
+    const rawId = rawTeamIds[side];
+    if (!eventId) {
+      if (rawId !== undefined && rawId !== null && rawId !== '') {
+        return { error: 'Peserta tim hanya dapat dipilih jika pertandingan terkait dengan event.' };
+      }
+      teams[side] = null;
+      ids[side] = null;
+      continue;
+    }
+    if (rawId === null || rawId === '') {
+      teams[side] = null;
+      ids[side] = null;
+      continue;
+    }
+    if (rawId !== undefined) {
+      const teamId = Number(rawId);
+      const team = Number.isInteger(teamId) && teamId > 0
+        ? db.prepare('SELECT * FROM event_teams WHERE id=? AND event_id=?').get(teamId, eventId)
+        : null;
+      if (!team ||
+          (team.event_category !== '' && team.event_category !== eventCategory) ||
+          normalizeTeamName(team.team_name) !== normalizeTeamName(names[side])) {
+        return { error: `Peserta tim ${side === 'home' ? 'home' : 'away'} tidak sesuai dengan nama tim dan kategori.` };
+      }
+      teams[side] = team;
+      ids[side] = team.id;
+      continue;
+    }
+    const candidates = getEventTeamCandidates(eventId, eventCategory, names[side]);
+    if (candidates.length > 1) {
+      return { error: `Pilih peserta tim ${side === 'home' ? 'home' : 'away'} yang tepat dari daftar event.` };
+    }
+    teams[side] = candidates[0] || null;
+    ids[side] = candidates[0]?.id ?? null;
+  }
+  return { teams, ids };
+}
+function getMatchesForEventTeam(teamId) {
+  backfillMatchEventTeamIds();
+  return db.prepare(`SELECT * FROM matches
+    WHERE home_event_team_id=? OR away_event_team_id=?`).all(teamId, teamId);
+}
+function updateApprovedTeamMatchNames(teamId, oldName, newName) {
+  if (normalizeTeamName(oldName) === normalizeTeamName(newName)) return 0;
+  backfillMatchEventTeamIds();
+  const team = db.prepare('SELECT event_id,event_category FROM event_teams WHERE id=?').get(teamId);
+  if (!team) return 0;
+  const candidates = getEventTeamCandidates(team.event_id, team.event_category, oldName);
+  let unresolvedCount = 0;
+  if (candidates.length > 1) {
+    const unmatched = db.prepare('SELECT * FROM matches WHERE event_id=?').all(team.event_id);
+    for (const match of unmatched) {
+      if (getEventTeamCandidates(team.event_id, match.event_category, oldName).length < 2) continue;
+      for (const side of ['home', 'away']) {
+        if (match[`${side}_event_team_id`] == null &&
+            normalizeTeamName(match[`${side}_team`]) === normalizeTeamName(oldName)) unresolvedCount++;
+      }
+    }
+  }
+  db.prepare('UPDATE matches SET home_team=? WHERE home_event_team_id=?').run(newName, teamId);
+  db.prepare('UPDATE matches SET away_team=? WHERE away_event_team_id=?').run(newName, teamId);
+  return unresolvedCount;
+}
+backfillMatchEventTeamIds();
+function getEventTeamLogo(eventId, teamName, teamId = null) {
+  if (teamId != null) {
+    return db.prepare('SELECT logo_name FROM event_teams WHERE id=? AND event_id=?')
+      .get(teamId, eventId)?.logo_name || null;
+  }
   if (!eventId || !teamName) return null;
   const normalizedName = normalizeTeamName(teamName);
   return db.prepare('SELECT team_name,logo_name FROM event_teams WHERE event_id=?').all(eventId)
     .find(team => normalizeTeamName(team.team_name) === normalizedName)?.logo_name || null;
 }
-function resolveMatchLogo(eventId, teamName, existing, side) {
-  const participantLogo = getEventTeamLogo(eventId, teamName);
-  if (participantLogo) return participantLogo;
+function resolveMatchLogo(eventId, teamName, existing, side, eventTeam) {
+  if (eventTeam) return eventTeam.logo_name;
   if (existing && existing.event_id === eventId &&
+      existing[`${side}_event_team_id`] == null &&
       normalizeTeamName(existing[`${side}_team`]) === normalizeTeamName(teamName)) {
     return existing[`${side}_logo`];
   }
@@ -1410,7 +1535,7 @@ function validateMatchEventPlayer(entry, team, description) {
   }
   return { player: { id: null, player_name: playerName, jersey_number: jerseyNumber } };
 }
-function validateMatchScorers(raw, eventId, eventCategory, home, away, homeScore, awayScore, status) {
+function validateMatchScorers(raw, teams, homeScore, awayScore, status) {
   if (raw === undefined) return { scorers: null };
   if (!raw || !Array.isArray(raw.home) || !Array.isArray(raw.away)) {
     return { error: 'Data pencetak gol tidak valid.' };
@@ -1419,11 +1544,7 @@ function validateMatchScorers(raw, eventId, eventCategory, home, away, homeScore
   for (const side of ['home', 'away']) {
     const entries = raw[side];
     if (entries.length > 99) return { error: 'Maksimal 99 catatan gol per tim.' };
-    const teamName = side === 'home' ? home : away;
-    const team = eventId && db.prepare(`SELECT id FROM event_teams WHERE event_id=?
-      AND LOWER(TRIM(team_name))=LOWER(TRIM(?))
-      AND (event_category=? OR event_category='')`)
-      .get(eventId, teamName, eventCategory);
+    const team = teams[side];
     const hasRoster = team && Boolean(db.prepare(`SELECT 1 FROM team_roster_submissions
       WHERE event_team_id=? AND status='approved' LIMIT 1`).get(team.id));
     let totalGoals = 0;
@@ -1468,7 +1589,7 @@ function saveMatchScorers(matchId, scorers) {
   });
   save();
 }
-function validateMatchCards(raw, eventId, eventCategory, home, away, status) {
+function validateMatchCards(raw, teams, status) {
   if (raw === undefined) return { cards: null };
   if (!raw || !Array.isArray(raw.home) || !Array.isArray(raw.away)) {
     return { error: 'Data kartu pemain tidak valid.' };
@@ -1480,11 +1601,7 @@ function validateMatchCards(raw, eventId, eventCategory, home, away, status) {
     if (entries.length && status !== 'Selesai') {
       return { error: 'Kartu hanya dapat dicatat pada pertandingan yang sudah selesai.' };
     }
-    const teamName = side === 'home' ? home : away;
-    const team = eventId && db.prepare(`SELECT id FROM event_teams WHERE event_id=?
-      AND LOWER(TRIM(team_name))=LOWER(TRIM(?))
-      AND (event_category=? OR event_category='')`)
-      .get(eventId, teamName, eventCategory);
+    const team = teams[side];
     for (const entry of entries) {
       const cardType = entry?.type;
       const minute = entry?.minute === '' || entry?.minute == null ? null : Number(entry.minute);
@@ -1518,18 +1635,15 @@ function saveMatchCards(matchId, cards) {
   });
   save();
 }
-function validateManOfMatch(rawPlayerId, eventId, eventCategory, home, away, status) {
+function validateManOfMatch(rawPlayerId, teams, status) {
   if (rawPlayerId === '' || rawPlayerId == null) return { player: null };
   if (status !== 'Selesai') return { error: 'Man of the Match hanya dapat dipilih untuk pertandingan selesai.' };
   const playerId = Number(rawPlayerId);
-  if (!Number.isInteger(playerId) || playerId < 1 || !eventId) {
+  if (!Number.isInteger(playerId) || playerId < 1) {
     return { error: 'Pilih pemain Man of the Match dari roster peserta event.' };
   }
   for (const side of ['home', 'away']) {
-    const teamName = side === 'home' ? home : away;
-    const team = db.prepare(`SELECT id,team_name FROM event_teams WHERE event_id=?
-      AND LOWER(TRIM(team_name))=LOWER(TRIM(?))
-      AND (event_category=? OR event_category='')`).get(eventId, teamName, eventCategory);
+    const team = teams[side];
     if (!team) continue;
     const player = db.prepare(`SELECT p.id,p.player_name,p.jersey_number FROM team_roster_players p
       JOIN team_roster_submissions s ON s.id=p.submission_id
@@ -1570,11 +1684,8 @@ app.get('/api/public/events/:id', (req, res) => {
       FROM match_scorers ms
       JOIN matches m ON m.id=ms.match_id
       LEFT JOIN team_roster_players p ON p.id=ms.player_id
-      LEFT JOIN event_teams et ON et.id=(
-        SELECT team.id FROM event_teams team WHERE team.event_id=m.event_id
-          AND LOWER(TRIM(team.team_name))=LOWER(TRIM(CASE ms.team_side
-            WHEN 'home' THEN m.home_team ELSE m.away_team END)) LIMIT 1
-      )
+      LEFT JOIN event_teams et ON et.id=CASE ms.team_side
+        WHEN 'home' THEN m.home_event_team_id ELSE m.away_event_team_id END
       WHERE m.event_id=? AND m.event_category=? AND m.status='Selesai' AND m.phase='knockout'
       GROUP BY ms.player_name,ms.jersey_number,et.team_name,et.logo_name,p.photo_name
       ORDER BY goals DESC,name COLLATE NOCASE,team COLLATE NOCASE`).all(id, category);
@@ -4128,9 +4239,7 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, requireLi
   const teamName = capitalizeWords(req.body?.team_name, 100);
   const category = validEventCategory(registration.event_id, req.body?.event_category);
   if (!teamName || !category) return apiError(res, 'Nama tim dan kategori wajib diisi.');
-  const matches = isApproved ? db.prepare('SELECT id,home_team,away_team FROM matches WHERE event_id=?').all(registration.event_id)
-    .filter(match => normalizeTeamName(match.home_team) === normalizeTeamName(registration.team_name) ||
-      normalizeTeamName(match.away_team) === normalizeTeamName(registration.team_name)) : [];
+  const matches = approvedTeam ? getMatchesForEventTeam(approvedTeam.id) : [];
   if (isApproved && matches.length && category !== approvedTeam.event_category) {
     return apiError(res, 'Kategori tidak dapat diganti setelah tim memiliki jadwal pertandingan.', 409);
   }
@@ -4153,16 +4262,22 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, requireLi
       FROM team_roster_staff WHERE submission_id=? ORDER BY sort_order,id`).all(approvedSubmission.id)
     : []
     : intake ? JSON.parse(intake.staff_json) : [];
+  let unresolvedMatchCount = 0;
   if (!currentPlayers.length && !currentStaff.length) {
     if (registration.roster_required) return apiError(res, 'Roster wajib tersedia sebelum pendaftaran dapat diedit.', 409);
     db.transaction(() => {
       db.prepare('UPDATE participant_registrations SET team_name=?,event_category=? WHERE id=?').run(teamName, category, id);
       if (approvedTeam) {
+        unresolvedMatchCount = updateApprovedTeamMatchNames(approvedTeam.id, registration.team_name, teamName);
         db.prepare('UPDATE event_teams SET team_name=?,event_category=? WHERE id=?').run(teamName, category, approvedTeam.id);
-        updateApprovedTeamMatchNames(matches, registration.team_name, teamName);
       }
     })();
-    return res.json({ ok: true });
+    return res.json({
+      ok: true,
+      warning: unresolvedMatchCount
+        ? `${unresolvedMatchCount} jadwal lama dengan nama tim yang sama belum dapat dikaitkan otomatis. Periksa dan pilih peserta tim pada menu Pertandingan & Skor.`
+        : ''
+    });
   }
   const players = req.body?.players;
   const staff = req.body?.staff;
@@ -4204,8 +4319,8 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, requireLi
     db.prepare('UPDATE participant_registrations SET team_name=?,event_category=? WHERE id=?')
       .run(teamName, category, id);
     if (approvedTeam) {
+      unresolvedMatchCount = updateApprovedTeamMatchNames(approvedTeam.id, registration.team_name, teamName);
       db.prepare('UPDATE event_teams SET team_name=?,event_category=? WHERE id=?').run(teamName, category, approvedTeam.id);
-      updateApprovedTeamMatchNames(matches, registration.team_name, teamName);
     }
     if (approvedTeam && approvedSubmission) {
       const updatePlayer = db.prepare(`UPDATE team_roster_players SET player_name=?,jersey_number=?,position=?,
@@ -4240,7 +4355,12 @@ app.put('/api/admin/participant-registrations/:id/edit', requireAdmin, requireLi
           JSON.stringify(editedStaff.map(({ id: staffId, ...member }) => member)), id);
     }
   })();
-  res.json({ ok: true });
+  res.json({
+    ok: true,
+    warning: unresolvedMatchCount
+      ? `${unresolvedMatchCount} jadwal lama dengan nama tim yang sama belum dapat dikaitkan otomatis. Periksa dan pilih peserta tim pada menu Pertandingan & Skor.`
+      : ''
+  });
 });
 function updateApprovedEventTeamRoster(team, body, res) {
   const event = db.prepare('SELECT max_players_per_team FROM events WHERE id=?').get(team.event_id);
@@ -4263,14 +4383,7 @@ function updateApprovedEventTeamRoster(team, body, res) {
     team.event_id, team.id, team.team_account_id, category, teamName
   );
   if (duplicateTeam) return apiError(res, 'Nama tim tersebut sudah terdaftar pada event ini.', 409);
-  const matches = db.prepare('SELECT id,home_team,away_team FROM matches WHERE event_id=?').all(team.event_id)
-    .filter(match => normalizeTeamName(match.home_team) === normalizeTeamName(team.team_name) ||
-      normalizeTeamName(match.away_team) === normalizeTeamName(team.team_name));
-  const sameNameTeams = db.prepare('SELECT team_name FROM event_teams WHERE event_id=?').all(team.event_id)
-    .filter(participant => normalizeTeamName(participant.team_name) === normalizeTeamName(team.team_name)).length;
-  if (matches.length && sameNameTeams > 1 && teamName !== team.team_name) {
-    return apiError(res, 'Nama tim tidak dapat diubah karena beberapa peserta event memakai nama yang sama dan jadwalnya tidak dapat dibedakan.', 409);
-  }
+  const matches = getMatchesForEventTeam(team.id);
   if (matches.length && category !== team.event_category) {
     return apiError(res, 'Kategori tidak dapat diganti setelah tim memiliki jadwal pertandingan.', 409);
   }
@@ -4339,6 +4452,7 @@ function updateApprovedEventTeamRoster(team, body, res) {
     editedStaff.push({ id: staffId, current, name, role, position });
   }
   let submissionId = submission?.id || null;
+  let unresolvedMatchCount = 0;
   db.transaction(() => {
     if (!submissionId) {
       submissionId = Number(db.prepare(`INSERT INTO team_roster_submissions(
@@ -4347,9 +4461,9 @@ function updateApprovedEventTeamRoster(team, body, res) {
     }
     db.prepare('UPDATE participant_registrations SET team_name=?,event_category=? WHERE event_team_id=?')
       .run(teamName, category, team.id);
+    unresolvedMatchCount = updateApprovedTeamMatchNames(team.id, team.team_name, teamName);
     db.prepare('UPDATE event_teams SET team_name=?,event_category=? WHERE id=?')
       .run(teamName, category, team.id);
-    updateApprovedTeamMatchNames(matches, team.team_name, teamName);
     const clearPlayerReferences = db.prepare(`UPDATE match_scorers SET player_id=NULL WHERE player_id=?`);
     const clearCardReferences = db.prepare(`UPDATE match_cards SET player_id=NULL WHERE player_id=?`);
     const clearManOfMatchReferences = db.prepare(`UPDATE matches SET man_of_match_player_id=NULL WHERE man_of_match_player_id=?`);
@@ -4404,7 +4518,12 @@ function updateApprovedEventTeamRoster(team, body, res) {
   })();
   syncIflPassMembers();
   activateApprovedRosterPassCards(submissionId);
-  return res.json({ ok: true });
+  return res.json({
+    ok: true,
+    warning: unresolvedMatchCount
+      ? `${unresolvedMatchCount} jadwal lama dengan nama tim yang sama belum dapat dikaitkan otomatis. Periksa dan pilih peserta tim pada menu Pertandingan & Skor.`
+      : ''
+  });
 }
 app.put('/api/admin/event-teams/:id/roster', requireAdmin, (req, res) => {
   const teamId = Number(req.params.id);
@@ -5263,6 +5382,11 @@ app.post('/api/admin/matches', requireAdmin, (req, res) => {
   if (phase === 'group' && (!eventId || !eventCategory)) {
     return apiError(res, 'Fase grup memerlukan event dan kategori.');
   }
+  const teamData = resolveMatchEventTeams(eventId, eventCategory, { home, away }, {
+    home: b.home_event_team_id,
+    away: b.away_event_team_id
+  });
+  if (teamData.error) return apiError(res, teamData.error);
   const status = cleanText(b.status || (homeScore !== null && awayScore !== null ? 'Selesai' : 'Terjadwal'), 30);
   if ((homeScore === null) !== (awayScore === null)) return apiError(res, 'Isi kedua skor pertandingan atau kosongkan keduanya.');
   if (status === 'Selesai' && (homeScore === null || awayScore === null)) return apiError(res, 'Pertandingan selesai harus memiliki kedua skor.');
@@ -5275,19 +5399,21 @@ app.post('/api/admin/matches', requireAdmin, (req, res) => {
        homePenaltyScore === null || awayPenaltyScore === null)) {
     return apiError(res, 'Skor adu penalti hanya diisi untuk skor imbang pada babak gugur.');
   }
-  const scorerData = validateMatchScorers(b.scorers, eventId, eventCategory, home, away, homeScore, awayScore, status);
+  const scorerData = validateMatchScorers(b.scorers, teamData.teams, homeScore, awayScore, status);
   if (scorerData.error) return apiError(res, scorerData.error);
-  const cardData = validateMatchCards(b.cards, eventId, eventCategory, home, away, status);
+  const cardData = validateMatchCards(b.cards, teamData.teams, status);
   if (cardData.error) return apiError(res, cardData.error);
-  const manOfMatchData = validateManOfMatch(b.man_of_match_player_id, eventId, eventCategory, home, away, status);
+  const manOfMatchData = validateManOfMatch(b.man_of_match_player_id, teamData.teams, status);
   if (manOfMatchData.error) return apiError(res, manOfMatchData.error);
-  const homeLogo = getEventTeamLogo(eventId, home);
-  const awayLogo = getEventTeamLogo(eventId, away);
+  const homeLogo = resolveMatchLogo(eventId, home, null, 'home', teamData.teams.home);
+  const awayLogo = resolveMatchLogo(eventId, away, null, 'away', teamData.teams.away);
   const saveMatch = db.transaction(() => {
     const info = db.prepare(`INSERT INTO matches(
-      event_id,match_date,match_time,home_team,away_team,home_score,away_score,venue,status,round_name,event_category,phase,group_name,home_penalty_score,away_penalty_score,home_logo,away_logo
-    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      eventId, matchDate, cleanText(b.match_time,5), home, away, homeScore, awayScore,
+      event_id,match_date,match_time,home_team,away_team,home_event_team_id,away_event_team_id,
+      home_score,away_score,venue,status,round_name,event_category,phase,group_name,home_penalty_score,away_penalty_score,home_logo,away_logo
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      eventId, matchDate, cleanText(b.match_time,5), home, away,
+      teamData.ids.home, teamData.ids.away, homeScore, awayScore,
       cleanText(b.venue,160), status, cleanText(b.round_name,100), eventCategory,
       phase, groupName, homePenaltyScore, awayPenaltyScore, homeLogo, awayLogo
     );
@@ -5335,6 +5461,16 @@ app.put('/api/admin/matches/:id', requireAdmin, (req, res) => {
   if (phase === 'group' && (!eventId || !eventCategory)) {
     return apiError(res, 'Fase grup memerlukan event dan kategori.');
   }
+  const teamData = generated
+    ? resolveMatchEventTeams(eventId, eventCategory, { home, away }, {
+      home: existing.home_event_team_id ?? undefined,
+      away: existing.away_event_team_id ?? undefined
+    })
+    : resolveMatchEventTeams(eventId, eventCategory, { home, away }, {
+      home: b.home_event_team_id,
+      away: b.away_event_team_id
+    });
+  if (teamData.error) return apiError(res, teamData.error);
   if ((homeScore === null) !== (awayScore === null)) return apiError(res, 'Isi kedua skor pertandingan atau kosongkan keduanya.');
   if (status === 'Selesai' && (homeScore === null || awayScore === null)) return apiError(res, 'Pertandingan selesai harus memiliki kedua skor.');
   if (phase === 'knockout' && status === 'Selesai' && homeScore === awayScore &&
@@ -5346,13 +5482,11 @@ app.put('/api/admin/matches/:id', requireAdmin, (req, res) => {
        homePenaltyScore === null || awayPenaltyScore === null)) {
     return apiError(res, 'Skor adu penalti hanya diisi untuk skor imbang pada babak gugur.');
   }
-  const scorerData = validateMatchScorers(
-    b.scorers, eventId, eventCategory, home, away, homeScore, awayScore, status
-  );
+  const scorerData = validateMatchScorers(b.scorers, teamData.teams, homeScore, awayScore, status);
   if (scorerData.error) return apiError(res, scorerData.error);
-  const cardData = validateMatchCards(b.cards, eventId, eventCategory, home, away, status);
+  const cardData = validateMatchCards(b.cards, teamData.teams, status);
   if (cardData.error) return apiError(res, cardData.error);
-  const manOfMatchData = validateManOfMatch(b.man_of_match_player_id, eventId, eventCategory, home, away, status);
+  const manOfMatchData = validateManOfMatch(b.man_of_match_player_id, teamData.teams, status);
   if (manOfMatchData.error) return apiError(res, manOfMatchData.error);
   if (status === 'Selesai') {
     for (const side of ['home', 'away']) {
@@ -5368,15 +5502,17 @@ app.put('/api/admin/matches/:id', requireAdmin, (req, res) => {
   }
   const oldEventId = existing.event_id;
   const oldCategory = existing.event_category;
-  const homeLogo = generated ? existing.home_logo : resolveMatchLogo(eventId, home, existing, 'home');
-  const awayLogo = generated ? existing.away_logo : resolveMatchLogo(eventId, away, existing, 'away');
+  const homeLogo = generated ? existing.home_logo : resolveMatchLogo(eventId, home, existing, 'home', teamData.teams.home);
+  const awayLogo = generated ? existing.away_logo : resolveMatchLogo(eventId, away, existing, 'away', teamData.teams.away);
   const manOfMatch = manOfMatchData.player;
   db.prepare(`UPDATE matches SET event_id=?,match_date=?,match_time=?,home_team=?,away_team=?,home_score=?,away_score=?,
     venue=?,status=?,round_name=?,event_category=?,phase=?,group_name=?,home_penalty_score=?,away_penalty_score=?,
-    home_logo=?,away_logo=?,man_of_match_player_id=?,man_of_match_name=?,man_of_match_number=?,man_of_match_team=? WHERE id=?`)
+    home_event_team_id=?,away_event_team_id=?,home_logo=?,away_logo=?,man_of_match_player_id=?,man_of_match_name=?,
+    man_of_match_number=?,man_of_match_team=? WHERE id=?`)
     .run(eventId, matchDate, cleanText(b.match_time,5), home, away, homeScore, awayScore,
       cleanText(b.venue,160), status, generated ? existing.round_name : cleanText(b.round_name,100),
-      eventCategory, phase, groupName, homePenaltyScore, awayPenaltyScore, homeLogo, awayLogo,
+      eventCategory, phase, groupName, homePenaltyScore, awayPenaltyScore,
+      teamData.ids.home, teamData.ids.away, homeLogo, awayLogo,
       manOfMatch?.id ?? null, manOfMatch?.player_name ?? null, manOfMatch?.jersey_number ?? null,
       manOfMatch?.team ?? null, id);
   saveMatchScorers(id, scorerData.scorers);

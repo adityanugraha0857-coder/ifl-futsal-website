@@ -945,6 +945,54 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.deepEqual(updatedParticipants.find(team => team.id === managedTeam.id).players.map(player => player.name), [
       'Pemain Setelah Edit', 'Pemain Tambahan'
     ]);
+    const managedDuplicateNameMatch = await request('/api/admin/matches', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'Open',
+        match_date: '2026-11-03',
+        home_team: managedTeam.team_name,
+        away_team: 'Lawan Tim Terdaftar',
+        home_event_team_id: managedTeam.id,
+        away_event_team_id: null
+      })
+    });
+    const selectedDuplicateNameMatch = await request('/api/admin/matches', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'Open',
+        match_date: '2026-11-04',
+        home_team: managedTeam.team_name,
+        away_team: 'Lawan Tim Kedua',
+        home_event_team_id: duplicateTeamId,
+        away_event_team_id: null
+      })
+    });
+    const ambiguousMatchDb = new Database(path.join(dataDir, 'ifl-events.sqlite'));
+    const ambiguousMatchId = Number(ambiguousMatchDb.prepare(`INSERT INTO matches(
+      event_id,match_date,home_team,away_team,event_category
+    ) VALUES(?,?,?,?,?)`).run(
+      rosterEvent.id, '2026-11-05', managedTeam.team_name, 'Lawan Jadwal Lama', 'Open'
+    ).lastInsertRowid);
+    ambiguousMatchDb.close();
+    const renamedDuplicateTeam = await request(`/api/admin/event-teams/${duplicateTeamId}/roster`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        team_name: 'Tim Baru',
+        event_category: 'Open',
+        players: [{ name: 'Pemain Tim Duplikat', number: 7, position: 'Pivot' }],
+        staff: []
+      })
+    });
+    assert.match(renamedDuplicateTeam.warning, /jadwal lama dengan nama tim yang sama/);
+    const renamedMatchData = await request('/api/admin/data');
+    assert.equal(renamedMatchData.matches.find(match => match.id === managedDuplicateNameMatch.id).home_team, managedTeam.team_name);
+    assert.equal(renamedMatchData.matches.find(match => match.id === managedDuplicateNameMatch.id).home_event_team_id, managedTeam.id);
+    assert.equal(renamedMatchData.matches.find(match => match.id === selectedDuplicateNameMatch.id).home_team, 'Tim Baru');
+    assert.equal(renamedMatchData.matches.find(match => match.id === selectedDuplicateNameMatch.id).home_event_team_id, duplicateTeamId);
+    assert.equal(renamedMatchData.matches.find(match => match.id === ambiguousMatchId).home_team, managedTeam.team_name);
+    assert.equal(renamedMatchData.matches.find(match => match.id === ambiguousMatchId).home_event_team_id, null);
     await request(`/api/admin/event-teams/${duplicateTeamId}`, { method: 'DELETE' });
     updatedParticipants = (await request('/api/admin/data')).event_teams;
     assert.ok(updatedParticipants.some(team => team.id === managedTeam.id));

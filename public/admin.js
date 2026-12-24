@@ -32,11 +32,16 @@
   }
   const processSponsorLogo = file => window.iflImageProcessing.removeBackground(file);
   function getParticipantForSide(side) {
+    const teamId=getMatchEventTeamId(side);
+    if(teamId) return state.event_teams.find(team=>team.id===teamId)||null;
+    const select=$(`#${side}TeamSelect`);
+    if(!select.hidden&&select.value==='__manual__') return null;
     const teamName=getMatchTeamName(side);
     const normalized=teamName.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');
-    return state.event_teams.find(team=>team.event_id===Number($('#matchEvent').value) &&
+    const candidates=state.event_teams.filter(team=>team.event_id===Number($('#matchEvent').value) &&
       team.event_category===$('#matchCategory').value &&
       team.team_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID')===normalized);
+    return candidates.length===1?candidates[0]:null;
   }
   function matchPlayerSuggestions(side,kind) {
     const normalize=value=>String(value||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');
@@ -52,7 +57,11 @@
     };
     (getParticipantForSide(side)?.players||[]).forEach(player=>add(player.name,player.number));
     for(const match of state.matches) {
-      if(normalize(match[`${side}_team`])!==teamName||Number(match.event_id||0)!==eventId||match.event_category!==category) continue;
+      const currentTeamId=Number(match[`${side}_event_team_id`]||0);
+      const selectedTeamId=getMatchEventTeamId(side);
+      if(Number(match.event_id||0)!==eventId||match.event_category!==category||
+         (selectedTeamId?currentTeamId!==selectedTeamId:
+           (normalize(match[`${side}_team`])!==teamName||currentTeamId))) continue;
       (match.scorers?.[side]||[]).forEach(player=>add(player.name,player.number));
       (match.cards?.[side]||[]).forEach(player=>add(player.name,player.number));
     }
@@ -707,15 +716,24 @@
   }
   function getMatchTeamName(side) {
     const select=$(`#${side}TeamSelect`);
-    return !select.hidden && select.value !== '__manual__'
-      ? select.value
-      : $(`#${side}Team`).value.trim();
+    const teamId=getMatchEventTeamId(side);
+    const participant=teamId&&state.event_teams.find(team=>team.id===teamId);
+    return participant?participant.team_name:$(`#${side}Team`).value.trim();
+  }
+  function getMatchEventTeamId(side) {
+    const select=$(`#${side}TeamSelect`);
+    return !select.hidden&&/^\d+$/.test(select.value)?Number(select.value):null;
   }
   function updateTeamLogoPreview(side, teamName) {
     const eventId=Number($('#matchEvent').value);
-    const participant=state.event_teams.find(item=>item.event_id===eventId &&
+    const teamId=getMatchEventTeamId(side);
+    const matchingTeams=state.event_teams.filter(item=>item.event_id===eventId &&
+      item.event_category===$('#matchCategory').value&&
       item.team_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID')===
       String(teamName||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID'));
+    const participant=teamId
+      ? state.event_teams.find(item=>item.id===teamId)
+      : matchingTeams.length===1?matchingTeams[0]:null;
     if(participant) {
       showLogo(side,participant.logo_name,null,false);
       return;
@@ -726,7 +744,7 @@
       String(teamName||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');
     showLogo(side,sameExistingTeam?existing[`${side}_logo`]:null,null,true);
   }
-  function fillMatchTeamOptions(eventId='',homeTeam='',awayTeam='') {
+  function fillMatchTeamOptions(eventId='',homeTeam='',awayTeam='',homeTeamId,awayTeamId) {
     const category=$('#matchCategory').value;
     const teams=state.event_teams.filter(team=>team.event_id===Number(eventId) &&
       team.event_category===category);
@@ -734,6 +752,7 @@
       const select=$(`#${side}TeamSelect`);
       const input=$(`#${side}Team`);
       const selectedTeam=side==='home'?homeTeam:awayTeam;
+      const selectedTeamId=side==='home'?homeTeamId:awayTeamId;
       if(!teams.length) {
         select.hidden=true;
         select.disabled=true;
@@ -747,12 +766,20 @@
       select.disabled=false;
       select.required=true;
       select.innerHTML='<option value="">Pilih peserta event</option>'+
-        teams.map(team=>`<option value="${escapeHtml(team.team_name)}">${escapeHtml(team.team_name)}</option>`).join('')+
+        teams.map(team=>{
+          const duplicate=teams.some(candidate=>candidate.id!==team.id&&
+            candidate.team_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID')===
+            team.team_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID'));
+          return `<option value="${team.id}">${escapeHtml(team.team_name)}${duplicate?` · Peserta #${team.id}`:''}</option>`;
+        }).join('')+
         '<option value="__manual__">Input tim manual…</option>';
-      const participant=teams.find(team=>team.team_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID')===
+      const namedParticipants=teams.filter(team=>team.team_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID')===
         String(selectedTeam||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID'));
+      const participant=selectedTeamId
+        ? teams.find(team=>team.id===Number(selectedTeamId))
+        : namedParticipants.length===1?namedParticipants[0]:null;
       if(participant) {
-        select.value=participant.team_name;
+        select.value=String(participant.id);
         input.value=participant.team_name;
         input.hidden=true;
         input.required=false;
@@ -906,7 +933,7 @@
   }
   function editMatch(id) {
     const m=state.matches.find(x=>x.id===Number(id)); if(!m) return;
-    $('#matchId').value=m.id; fillEventOptions(m.event_id); fillMatchCategoryOptions(m.event_id,m.event_category); fillMatchTeamOptions(m.event_id,m.home_team,m.away_team); $('#matchDate').value=m.match_date; $('#matchTime').value=m.match_time||''; $('#homeScore').value=m.home_score??''; $('#awayScore').value=m.away_score??''; $('#homePenaltyScore').value=m.home_penalty_score??''; $('#awayPenaltyScore').value=m.away_penalty_score??''; $('#matchVenue').value=m.venue||''; $('#matchStatus').value=m.status||'Terjadwal'; $('#matchRound').value=m.round_name||''; $('#matchPhase').value=m.phase||'other';
+    $('#matchId').value=m.id; fillEventOptions(m.event_id); fillMatchCategoryOptions(m.event_id,m.event_category); fillMatchTeamOptions(m.event_id,m.home_team,m.away_team,m.home_event_team_id,m.away_event_team_id); $('#matchDate').value=m.match_date; $('#matchTime').value=m.match_time||''; $('#homeScore').value=m.home_score??''; $('#awayScore').value=m.away_score??''; $('#homePenaltyScore').value=m.home_penalty_score??''; $('#awayPenaltyScore').value=m.away_penalty_score??''; $('#matchVenue').value=m.venue||''; $('#matchStatus').value=m.status||'Terjadwal'; $('#matchRound').value=m.round_name||''; $('#matchPhase').value=m.phase||'other';
     const generated=Boolean(m.generated_bracket);
     ['matchEvent','matchCategory','homeTeam','awayTeam','homeTeamSelect','awayTeamSelect','matchPhase','matchRound'].forEach(id=>{ $(`#${id}`).disabled=generated; });
     $('#generatedMatchNote').hidden=!generated;
@@ -1121,7 +1148,7 @@
       cards={home:collectCards('home'),away:collectCards('away')};
     }
     catch(error) { msg('#matchMessage',error.message,true); return; }
-    const data={event_id:$('#matchEvent').value||null,event_category:$('#matchCategory').value,match_date:$('#matchDate').value,match_time:$('#matchTime').value,home_team:getMatchTeamName('home'),away_team:getMatchTeamName('away'),home_score:$('#homeScore').value,away_score:$('#awayScore').value,home_penalty_score:$('#homePenaltyScore').value,away_penalty_score:$('#awayPenaltyScore').value,venue:$('#matchVenue').value,status,round_name:$('#matchRound').value,phase:$('#matchPhase').value,group_name:'',scorers,cards,man_of_match_player_id:$('#matchManOfMatch').value||null};
+    const data={event_id:$('#matchEvent').value||null,event_category:$('#matchCategory').value,match_date:$('#matchDate').value,match_time:$('#matchTime').value,home_team:getMatchTeamName('home'),away_team:getMatchTeamName('away'),home_event_team_id:getMatchEventTeamId('home'),away_event_team_id:getMatchEventTeamId('away'),home_score:$('#homeScore').value,away_score:$('#awayScore').value,home_penalty_score:$('#homePenaltyScore').value,away_penalty_score:$('#awayPenaltyScore').value,venue:$('#matchVenue').value,status,round_name:$('#matchRound').value,phase:$('#matchPhase').value,group_name:'',scorers,cards,man_of_the_match_player_id:$('#matchManOfMatch').value||null};
     let savedId=id;
     try {
       const result=await api(id?`/api/admin/matches/${id}`:'/api/admin/matches',{method:id?'PUT':'POST',body:json(data)});
@@ -1184,10 +1211,11 @@
   for(const side of ['home','away']) {
     $(`#${side}TeamSelect`).addEventListener('change',()=>{
       const manual=$(`#${side}TeamSelect`).value==='__manual__';
+      const selectedTeam=state.event_teams.find(team=>team.id===Number($(`#${side}TeamSelect`).value));
       $(`#${side}Team`).hidden=!manual;
       $(`#${side}Team`).required=manual;
       $(`#${side}Logo`).value='';
-      if(!manual) $(`#${side}Team`).value=$(`#${side}TeamSelect`).value;
+      if(!manual) $(`#${side}Team`).value=selectedTeam?.team_name||'';
       updateTeamLogoPreview(side,getMatchTeamName(side));
       fillScorers(side);
       fillCards(side);
@@ -1562,7 +1590,7 @@
     const submit=form.querySelector('[type="submit"]');
     submit.disabled=true;
     try{
-      await api(`/api/admin/event-teams/${form.dataset.approvedTeamForm}/roster`,{
+      const result=await api(`/api/admin/event-teams/${form.dataset.approvedTeamForm}/roster`,{
         method:'PUT',
         body:json({
           team_name:form.elements.team_name.value,
@@ -1572,7 +1600,7 @@
         })
       });
       await refreshData();
-      msg('#approvedTeamRegistrationMessage','Data tim dan roster berhasil diperbarui.');
+      msg('#approvedTeamRegistrationMessage',result.warning||'Data tim dan roster berhasil diperbarui.');
     }catch(error){
       submit.disabled=false;
       msg('#approvedTeamRegistrationMessage',error.message,true);
