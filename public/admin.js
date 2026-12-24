@@ -52,7 +52,11 @@
     const add=(name,number)=>{
       const cleanName=String(name||'').trim().replace(/\s+/g,' ');
       if(cleanName&&!suggestions.has(normalize(cleanName))) {
-        suggestions.set(normalize(cleanName),{name:cleanName,number:Number(number)>0?Number(number):''});
+        const jerseyNumber=number===''||number==null?'':Number(number);
+        suggestions.set(normalize(cleanName),{
+          name:cleanName,
+          number:Number.isInteger(jerseyNumber)&&jerseyNumber>=0?jerseyNumber:''
+        });
       }
     };
     (getParticipantForSide(side)?.players||[]).forEach(player=>add(player.name,player.number));
@@ -67,9 +71,23 @@
     }
     return [...suggestions.values()].sort((first,second)=>first.name.localeCompare(second.name,'id'));
   }
+  function applyPlayerSuggestion(side,row,nameSelector,numberSelector) {
+    const normalize=value=>String(value||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');
+    const name=normalize(row.querySelector(nameSelector).value);
+    const suggestion=matchPlayerSuggestions(side).find(player=>normalize(player.name)===name);
+    const numberInput=row.querySelector(numberSelector);
+    if(numberInput.dataset.suggestedNumber!==undefined) {
+      if(numberInput.value===numberInput.dataset.suggestedNumber) numberInput.value='';
+      delete numberInput.dataset.suggestedNumber;
+    }
+    if(suggestion&&suggestion.number!=='') {
+      numberInput.value=String(suggestion.number);
+      numberInput.dataset.suggestedNumber=numberInput.value;
+    }
+  }
   function playerSuggestionsMarkup(side,kind) {
     return `<datalist id="${side}${kind}Suggestions">${matchPlayerSuggestions(side,kind).map(player=>
-      `<option value="${escapeHtml(player.name)}">${player.number?`#${escapeHtml(player.number)}`:''}</option>`
+      `<option value="${escapeHtml(player.name)}">${player.number!==''?`#${escapeHtml(player.number)}`:''}</option>`
     ).join('')}</datalist>`;
   }
   function fillScorers(side, scorers=[]) {
@@ -165,10 +183,17 @@
       if(event.target.closest('[data-remove-scorer]')) event.target.closest('.admin-scorer-row').remove();
     });
     $(`#${side}Scorers`).addEventListener('input',event=>{
-      if(event.target.matches('[data-scorer-name]')) event.target.closest('.admin-scorer-row').querySelector('[data-scorer-player]').value='';
+      if(event.target.matches('[data-scorer-name]')) {
+        const row=event.target.closest('.admin-scorer-row');
+        row.querySelector('[data-scorer-player]').value='';
+        applyPlayerSuggestion(side,row,'[data-scorer-name]','[data-scorer-number]');
+      }
     });
     $(`#${side}Scorers`).addEventListener('change',event=>{
       if(event.target.matches('[data-scorer-player]')&&event.target.value) event.target.closest('.admin-scorer-row').querySelector('[data-scorer-name]').value='';
+      if(event.target.matches('[data-scorer-name]')) {
+        applyPlayerSuggestion(side,event.target.closest('.admin-scorer-row'),'[data-scorer-name]','[data-scorer-number]');
+      }
     });
     $(`#add${side==='home'?'Home':'Away'}Card`).addEventListener('click',()=>{
       const players=getParticipantForSide(side)?.players||[];
@@ -178,10 +203,17 @@
       if(event.target.closest('[data-remove-card]')) event.target.closest('.admin-scorer-row').remove();
     });
     $(`#${side}Cards`).addEventListener('input',event=>{
-      if(event.target.matches('[data-card-name]')) event.target.closest('.admin-scorer-row').querySelector('[data-card-player]').value='';
+      if(event.target.matches('[data-card-name]')) {
+        const row=event.target.closest('.admin-scorer-row');
+        row.querySelector('[data-card-player]').value='';
+        applyPlayerSuggestion(side,row,'[data-card-name]','[data-card-number]');
+      }
     });
     $(`#${side}Cards`).addEventListener('change',event=>{
       if(event.target.matches('[data-card-player]')&&event.target.value) event.target.closest('.admin-scorer-row').querySelector('[data-card-name]').value='';
+      if(event.target.matches('[data-card-name]')) {
+        applyPlayerSuggestion(side,event.target.closest('.admin-scorer-row'),'[data-card-name]','[data-card-number]');
+      }
     });
   }
   function showDashboard(username) {
