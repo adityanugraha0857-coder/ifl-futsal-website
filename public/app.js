@@ -41,7 +41,9 @@
     const start = formatDate(e.start_date);
     const dateText = e.end_date && e.end_date !== e.start_date ? `${start} — ${formatDate(e.end_date)}` : start;
     const status = e.status || 'Akan Datang';
-    const registrationOpen = status.toLowerCase() === 'pendaftaran dibuka';
+    const normalizedStatus = status.trim().toLocaleLowerCase('id-ID');
+    const registrationOpen = normalizedStatus === 'pendaftaran dibuka';
+    const detailUrl = `/event/${encodeURIComponent(e.id)}${normalizedStatus === 'berlangsung' ? '#schedule' : ''}`;
     const categories = Array.isArray(e.categories) ? e.categories : [];
     const description = cleanDescription(e.description);
     const summary = description
@@ -67,7 +69,7 @@
         </div>
         ${categories.length ? `<div class="event-card-categories" aria-label="Kategori event">${categories.slice(0, 4).map(category => `<span>${escapeHtml(category)}</span>`).join('')}${categories.length > 4 ? `<span>+${categories.length - 4}</span>` : ''}</div>` : ''}
         <div class="event-card-meta"><span>${participantCount} TIM TERDAFTAR</span><span>${categories.length || 1} KATEGORI</span></div>
-        <a class="event-card-action${registrationOpen ? ' registration-open' : ''}" href="/event/${encodeURIComponent(e.id)}">
+        <a class="event-card-action${registrationOpen ? ' registration-open' : ''}" href="${detailUrl}">
           <span>${registrationOpen ? 'DAFTAR EVENT' : 'LIHAT DETAIL EVENT'}</span><b aria-hidden="true">↗</b>
         </a>
       </div>

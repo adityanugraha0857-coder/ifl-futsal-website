@@ -406,6 +406,10 @@
       setEventSeo(event);
       renderCategories();
       render();
+      if (location.hash === '#schedule') {
+        activateView('schedule');
+        requestAnimationFrame(() => $('#schedule').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      }
     } catch (error) {
       $('#eventTitle').textContent = 'Event tidak tersedia';
       $('#eventDescription').textContent = error.message;
