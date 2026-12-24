@@ -61,7 +61,8 @@
     />
     <link rel="stylesheet" href="/styles.css?v=15" />
     <link rel="stylesheet" href="/nav.css" />
-    <script src="/app.js?v=4" defer></script>
+    <link rel="stylesheet" href="/news.css?v=2" />
+    <script src="/app.js?v=6" defer></script>
     <script src="/team-nav.js" defer></script>
   </head>
   <body>
@@ -84,6 +85,7 @@
       </button>
       <nav id="mainNav">
         <a href="#event">Event</a>
+        <a href="/berita">Berita</a>
         <a href="/voting#authView">Voting</a>
         <a href="#academy">Academy</a>
         <a href="/tim">Tim</a>
@@ -168,6 +170,19 @@
         </div>
         <div class="event-grid" id="eventGrid">
           <div class="loading-card">Menyiapkan kalender event...</div>
+        </div>
+      </section>
+
+      <section class="section section-wrap home-news-section" id="berita">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">KABAR TERBARU IFL</p>
+            <h2>BERITA <span>PERLOMBAAN</span></h2>
+          </div>
+          <a class="news-all-link" href="/berita">LIHAT SEMUA BERITA <span>↗</span></a>
+        </div>
+        <div class="news-home-grid" id="homeNewsGrid">
+          <div class="loading-card">Menyiapkan berita terbaru...</div>
         </div>
       </section>
 

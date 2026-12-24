@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#080808">
+    <meta name="description" content="Berita resmi IAIN Futsal League.">
+    <link rel="canonical" href="https://iflevent.id/berita">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css?v=15">
+    <link rel="stylesheet" href="/nav.css">
+    <link rel="stylesheet" href="/news.css?v=2">
+    <title>Berita IFL Event</title>
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="IFL Event">
+    <meta property="og:title" content="Berita IFL Event">
+    <meta property="og:description" content="Informasi terbaru IAIN Futsal League.">
+  </head>
+  <body data-news-page="detail">
+    <div class="topline"></div>
+    <header class="site-header news-header">
+      <a class="brand" href="/" aria-label="IFL Event beranda">
+        <img src="/assets/ifl-event-logo.jpeg" alt="Logo IFL Event">
+        <span><b>IFL <i>EVENT</i></b><small>FUTSAL • COMMUNITY • COMPETITION</small></span>
+      </a>
+      <button class="menu-toggle" id="newsMenuToggle" aria-label="Buka menu" aria-expanded="false">☰</button>
+      <nav id="newsMainNav" aria-label="Navigasi utama">
+        <a href="/">Beranda</a>
+        <a href="/#event">Event</a>
+        <a class="news-nav-active" href="/berita">Berita</a>
+        <a href="/tim">Tim</a>
+        <a href="/voting#authView">Voting</a>
+        <a href="/admin">Admin ↗</a>
+      </nav>
+    </header>
+    <main class="news-shell news-detail-shell">
+      <a class="news-back-link" href="/berita">← KEMBALI KE BERITA</a>
+      <div id="newsDetailLoading" class="news-loading news-detail-loading">Memuat berita...</div>
+      <article id="newsArticle" class="news-article-detail" hidden>
+        <header class="news-article-heading">
+          <div class="news-article-meta"><span id="articleCategory" class="news-category-badge"></span><time id="articleDate"></time></div>
+          <h1 id="articleTitle"></h1>
+          <p id="articleExcerpt" class="news-article-excerpt"></p>
+          <div class="news-article-byline"><span>DITULIS OLEH <b id="articleAuthor"></b></span><span id="articleViews"></span></div>
+        </header>
+        <figure class="news-article-cover" id="articleCoverWrap" hidden><img id="articleThumbnail" alt=""></figure>
+        <div id="articleContent" class="news-article-content"></div>
+        <section id="articleGallerySection" class="news-article-gallery-section" hidden>
+          <div class="news-section-label"><span>+</span><b>GALERI KEGIATAN</b><i></i></div>
+          <div id="articleGallery" class="news-gallery-grid"></div>
+        </section>
+        <section class="news-share-bar" aria-label="Bagikan berita">
+          <b>BAGIKAN BERITA</b>
+          <div>
+            <a id="shareWhatsApp" target="_blank" rel="noopener noreferrer">WHATSAPP ↗</a>
+            <a id="shareFacebook" target="_blank" rel="noopener noreferrer">FACEBOOK ↗</a>
+            <a id="shareX" target="_blank" rel="noopener noreferrer">X ↗</a>
+            <button id="shareCopy" type="button">SALIN LINK</button>
+          </div>
+          <span id="shareMessage" role="status"></span>
+        </section>
+      </article>
+      <section class="news-related-section">
+        <div class="news-section-heading"><div><p class="news-eyebrow">JANGAN LEWATKAN</p><h2>BERITA <em>TERKAIT</em></h2></div><a class="news-all-link" href="/berita">SEMUA BERITA ↗</a></div>
+        <div id="relatedNews" class="news-related-grid"><div class="news-loading">Memuat berita terkait...</div></div>
+      </section>
+    </main>
+    <footer class="news-footer">
+      <a class="footer-brand" href="/">IFL<span>EVENT</span></a>
+      <p>BERITA RESMI IAIN FUTSAL LEAGUE</p>
+      <a href="/berita">KEMBALI KE BERITA ↗</a>
+    </footer>
+    <script src="/news.js?v=2" defer></script>
+  </body>
+</html>

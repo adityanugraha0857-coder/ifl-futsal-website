@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="id">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-  <title>Admin Panel — IFL Event</title><link rel="shortcut icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="64x64" href="/assets/ifl-event-icon-64.png"><link rel="apple-touch-icon" sizes="180x180" href="/assets/ifl-event-icon-180.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/rosters.css?v=4"><link rel="stylesheet" href="/admin.css?v=17"><link rel="stylesheet" href="/player-pass.css?v=8"><script src="/image-processing.js" defer></script><script src="/admin.js?v=28" defer></script><script src="/admin-pass.js?v=6" defer></script>
+  <title>Admin Panel — IFL Event</title><link rel="shortcut icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="64x64" href="/assets/ifl-event-icon-64.png"><link rel="apple-touch-icon" sizes="180x180" href="/assets/ifl-event-icon-180.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/rosters.css?v=4"><link rel="stylesheet" href="/admin.css?v=18"><link rel="stylesheet" href="/player-pass.css?v=8"><script src="/image-processing.js" defer></script><script src="/admin.js?v=29" defer></script><script src="/admin-pass.js?v=6" defer></script>
 </head>
 <body class="admin-body">
   <main class="admin-shell">
@@ -26,6 +26,7 @@
         <button class="admin-tab" data-panel="matchesPanel" type="button">PERTANDINGAN & SKOR</button>
         <button class="admin-tab" data-panel="votingPanel" type="button">VOTING</button>
         <button class="admin-tab" data-panel="sponsorsPanel" type="button">SPONSOR</button>
+        <button class="admin-tab" data-panel="newsPanel" type="button">BERITA</button>
         <button class="admin-tab" data-panel="settingsPanel" type="button">KONTAK & PROFIL</button>
         <button class="admin-tab" data-panel="passwordPanel" type="button">AKUN ADMIN</button>
       </div>
@@ -186,6 +187,33 @@
         <div class="admin-card">
           <h2>Daftar sponsor</h2>
           <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>LOGO</th><th>SPONSOR / KETERANGAN</th><th>LINK TUJUAN</th><th>AKSI</th></tr></thead><tbody id="sponsorsTable"></tbody></table></div>
+        </div>
+      </section>
+      <section id="newsPanel" class="admin-panel">
+        <div class="admin-card">
+          <h2 id="newsFormTitle">Tulis berita baru</h2>
+          <p class="password-hint">Tulis isi dengan teks biasa dan pisahkan paragraf dengan baris kosong. Gambar PNG, JPG, atau WEBP maksimal 5 MB per file; galeri maksimal 12 foto.</p>
+          <form id="newsForm">
+            <input id="newsArticleId" type="hidden">
+            <div class="admin-form-grid">
+              <div class="form-field full"><label for="newsTitle">JUDUL BERITA *</label><input id="newsTitle" maxlength="180" required></div>
+              <div class="form-field"><label for="newsCategory">KATEGORI *</label><select id="newsCategory" required></select></div>
+              <div class="form-field"><label for="newsAuthor">PENULIS *</label><input id="newsAuthor" maxlength="100" required></div>
+              <div class="form-field full"><label for="newsExcerpt">RINGKASAN</label><textarea id="newsExcerpt" maxlength="320" placeholder="Ringkasan untuk kartu berita, maksimal 320 karakter. Jika kosong, ringkasan diambil dari isi berita."></textarea></div>
+              <div class="form-field full"><label for="newsContent">ISI BERITA</label><textarea id="newsContent" maxlength="50000" rows="12" placeholder="Tulis berita. Pisahkan paragraf dengan satu baris kosong. Isi wajib sebelum dipublikasikan."></textarea></div>
+              <div class="form-field"><label for="newsStatus">STATUS</label><select id="newsStatus"><option value="draft">Draft</option><option value="published">Publikasikan</option></select></div>
+              <div class="form-field"><label class="news-featured-toggle" for="newsFeatured"><input id="newsFeatured" type="checkbox"> BERITA UNGGULAN</label></div>
+              <div class="form-field full"><label for="newsThumbnail">THUMBNAIL / FOTO UTAMA</label><input id="newsThumbnail" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"><div class="news-admin-thumbnail"><img id="newsThumbnailPreview" alt="Preview thumbnail berita" hidden><span id="newsThumbnailStatus">Belum ada thumbnail.</span><button id="newsThumbnailRemove" class="mini-btn delete" type="button" hidden>HAPUS THUMBNAIL</button></div></div>
+              <div class="form-field full"><label for="newsGalleryFiles">GALERI FOTO TAMBAHAN</label><input id="newsGalleryFiles" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" multiple><div id="newsGalleryAdmin" class="news-admin-gallery"></div></div>
+            </div>
+            <button class="admin-btn" type="submit">SIMPAN BERITA ↗</button>
+            <button id="newsFormReset" class="admin-btn secondary" type="button">BERITA BARU</button>
+            <p class="form-message" id="newsMessage" role="status"></p>
+          </form>
+        </div>
+        <div class="admin-card">
+          <h2>Kelola berita</h2>
+          <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>BERITA</th><th>KATEGORI</th><th>STATUS</th><th>PEMBACA</th><th>AKSI</th></tr></thead><tbody id="newsTable"></tbody></table></div>
         </div>
       </section>
       <section id="matchesPanel" class="admin-panel">

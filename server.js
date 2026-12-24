@@ -33,11 +33,20 @@ const PASS_TOKEN_ENCRYPTION_KEY = createHash('sha256')
   .update(process.env.SESSION_SECRET || 'development-only-secret-not-for-production-123456')
   .digest();
 const TEAM_LOGOS_DIR = path.join(DATA_DIR, 'team-logos');
+const NEWS_IMAGES_DIR = path.join(DATA_DIR, 'news-images');
 const VOTING_ASSETS_DIR = path.join(DATA_DIR, 'voting-assets');
 const VOTING_PROOFS_DIR = path.join(DATA_DIR, 'voting-payment-proofs');
 const MIDTRANS_SERVER_KEY = String(process.env.MIDTRANS_SERVER_KEY || '').trim();
 const MIDTRANS_SIGNATURE_KEY = String(process.env.MIDTRANS_SIGNATURE_KEY || MIDTRANS_SERVER_KEY).trim();
 const MIDTRANS_ENV = process.env.MIDTRANS_ENV || 'sandbox';
+const NEWS_CATEGORIES = [
+  'Perlombaan',
+  'Jadwal Pertandingan',
+  'Hasil Pertandingan',
+  'Informasi Peserta',
+  'Pengumuman',
+  'Galeri Kegiatan'
+];
 if (!['sandbox', 'production'].includes(MIDTRANS_ENV)) {
   throw new Error('MIDTRANS_ENV harus bernilai sandbox atau production.');
 }
@@ -66,6 +75,7 @@ const MIDTRANS_API_BASE_URL = (() => {
 })();
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(TEAM_LOGOS_DIR, { recursive: true });
+fs.mkdirSync(NEWS_IMAGES_DIR, { recursive: true });
 fs.mkdirSync(VOTING_ASSETS_DIR, { recursive: true });
 fs.mkdirSync(VOTING_PROOFS_DIR, { recursive: true });
 
@@ -421,6 +431,36 @@ db.exec(`
     link_url TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS news_articles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    category TEXT NOT NULL,
+    thumbnail TEXT,
+    excerpt TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','published')),
+    is_featured INTEGER NOT NULL DEFAULT 0 CHECK(is_featured IN (0,1)),
+    views INTEGER NOT NULL DEFAULT 0 CHECK(views >= 0),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    published_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS news_articles_public_idx
+    ON news_articles(status,published_at DESC,id DESC);
+  CREATE INDEX IF NOT EXISTS news_articles_category_idx
+    ON news_articles(category,status,published_at DESC,id DESC);
+  CREATE TABLE IF NOT EXISTS news_gallery_images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    news_id INTEGER NOT NULL,
+    image_name TEXT NOT NULL UNIQUE,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(news_id) REFERENCES news_articles(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS news_gallery_article_idx
+    ON news_gallery_images(news_id,sort_order,id);
   CREATE TABLE IF NOT EXISTS ifl_members (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     member_code TEXT NOT NULL UNIQUE,
@@ -797,6 +837,13 @@ const rosterPhotoLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Terlalu banyak unggahan foto. Coba lagi dalam 15 menit.' }
 });
+const newsImageLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 80,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Terlalu banyak unggahan berita. Coba lagi dalam 15 menit.' }
+});
 const passwordResetRequestLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 5,
@@ -874,6 +921,64 @@ function requireVoter(req, res, next) {
 }
 function cleanText(value, max = 200) {
   return String(value ?? '').trim().slice(0, max);
+}
+function newsSlugBase(title) {
+  return title.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 140) || 'berita';
+}
+function uniqueNewsSlug(title) {
+  const base = newsSlugBase(title);
+  let slug = base;
+  let suffix = 2;
+  while (db.prepare('SELECT 1 FROM news_articles WHERE slug=?').get(slug)) {
+    const tail = `-${suffix++}`;
+    slug = `${base.slice(0, 160 - tail.length)}${tail}`;
+  }
+  return slug;
+}
+function normalizeNewsInput(body, existing, defaultAuthor) {
+  const title = typeof body?.title === 'string' ? body.title.trim() : '';
+  const category = typeof body?.category === 'string' ? body.category.trim() : '';
+  const excerpt = typeof body?.excerpt === 'string' ? body.excerpt.trim() : '';
+  const content = typeof body?.content === 'string' ? body.content.trim() : '';
+  const author = typeof body?.author === 'string' && body.author.trim()
+    ? body.author.trim()
+    : existing?.author || defaultAuthor;
+  const status = typeof body?.status === 'string' ? body.status.trim() : '';
+  if (!title || title.length > 180) return { error: 'Judul berita wajib diisi (maksimal 180 karakter).' };
+  if (!NEWS_CATEGORIES.includes(category)) return { error: 'Pilih kategori berita yang tersedia.' };
+  if (excerpt.length > 320) return { error: 'Ringkasan berita maksimal 320 karakter.' };
+  if (content.length > 50000) return { error: 'Isi berita maksimal 50.000 karakter.' };
+  if (!author || author.length > 100) return { error: 'Nama penulis wajib diisi (maksimal 100 karakter).' };
+  if (!['draft', 'published'].includes(status)) return { error: 'Pilih status draft atau publikasi.' };
+  if (status === 'published' && !content) return { error: 'Isi berita wajib diisi sebelum dipublikasikan.' };
+  return {
+    article: {
+      title,
+      category,
+      excerpt: excerpt || content.replace(/\s+/g, ' ').slice(0, 320),
+      content,
+      author,
+      status,
+      is_featured: body.is_featured === true || body.is_featured === 1 ||
+        body.is_featured === '1' || body.is_featured === 'true'
+    }
+  };
+}
+function getNewsGallery(newsId) {
+  return db.prepare(`SELECT id,image_name,sort_order,created_at FROM news_gallery_images
+    WHERE news_id=? ORDER BY sort_order,id`).all(newsId);
+}
+function storedNewsImageName(name) {
+  return typeof name === 'string' && /^[0-9a-f-]{36}\.(?:png|jpg|webp)$/i.test(name);
+}
+async function removeStoredNewsImage(name) {
+  if (!storedNewsImageName(name)) return;
+  try {
+    await fs.promises.unlink(path.join(NEWS_IMAGES_DIR, name));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
 }
 function validBirthDate(value) {
   const date = String(value ?? '');
@@ -1660,7 +1765,10 @@ app.get('/api/public', (req, res) => {
   const matches = getPublicMatches();
   const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(x => [x.key, x.value]));
   const sponsors = db.prepare('SELECT id,name,role,logo_name,link_url FROM sponsors ORDER BY id').all();
-  res.json({ events, matches, settings, sponsors });
+  const news = db.prepare(`SELECT id,title,slug,category,thumbnail,excerpt,author,views,published_at,is_featured
+    FROM news_articles WHERE status='published'
+    ORDER BY is_featured DESC,published_at DESC,id DESC LIMIT 4`).all();
+  res.json({ events, matches, settings, sponsors, news });
 });
 app.get('/api/public/events/:id', (req, res) => {
   const id = Number(req.params.id);
@@ -1693,6 +1801,107 @@ app.get('/api/public/events/:id', (req, res) => {
     return [category, rows.map(row => ({ ...row, event_category: category }))];
   }));
   res.json({ event: publicEvent(event), matches, participants, standings, leaderboard });
+});
+app.get('/api/public/news', (req, res) => {
+  const category = cleanText(req.query.category, 60);
+  const search = cleanText(req.query.search, 100);
+  const page = req.query.page === undefined ? 1 : Number(req.query.page);
+  const perPage = req.query.per_page === undefined ? 9 : Number(req.query.per_page);
+  if (category && !NEWS_CATEGORIES.includes(category)) return apiError(res, 'Kategori berita tidak valid.');
+  if (!Number.isInteger(page) || page < 1 || page > 10000) return apiError(res, 'Nomor halaman berita tidak valid.');
+  if (!Number.isInteger(perPage) || perPage < 1 || perPage > 24) return apiError(res, 'Jumlah berita per halaman tidak valid.');
+  const conditions = ["status='published'"];
+  const values = [];
+  if (category) {
+    conditions.push('category=?');
+    values.push(category);
+  }
+  if (search) {
+    conditions.push('(title LIKE ? OR excerpt LIKE ? OR content LIKE ?)');
+    const pattern = `%${search}%`;
+    values.push(pattern, pattern, pattern);
+  }
+  const where = conditions.join(' AND ');
+  const total = db.prepare(`SELECT COUNT(*) AS count FROM news_articles WHERE ${where}`).get(...values).count;
+  const articles = db.prepare(`SELECT id,title,slug,category,thumbnail,excerpt,author,views,
+    created_at,updated_at,published_at,is_featured FROM news_articles
+    WHERE ${where} ORDER BY published_at DESC,id DESC LIMIT ? OFFSET ?`)
+    .all(...values, perPage, (page - 1) * perPage);
+  const featured = db.prepare(`SELECT id,title,slug,category,thumbnail,excerpt,author,views,
+    created_at,published_at,is_featured FROM news_articles
+    WHERE status='published' AND is_featured=1 ORDER BY published_at DESC,id DESC LIMIT 1`).get() || null;
+  const popular = db.prepare(`SELECT id,title,slug,category,thumbnail,excerpt,author,views,
+    created_at,published_at,is_featured FROM news_articles
+    WHERE status='published' ORDER BY views DESC,published_at DESC,id DESC LIMIT 5`).all();
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    articles,
+    featured,
+    popular,
+    categories: NEWS_CATEGORIES,
+    page,
+    per_page: perPage,
+    total,
+    total_pages: Math.ceil(total / perPage)
+  });
+});
+app.get('/api/public/news/:slug', (req, res) => {
+  const slug = String(req.params.slug || '');
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return apiError(res, 'Berita tidak ditemukan.', 404);
+  const increment = db.prepare(`UPDATE news_articles SET views=views+1
+    WHERE slug=? AND status='published'`).run(slug);
+  if (!increment.changes) return apiError(res, 'Berita tidak ditemukan.', 404);
+  const article = db.prepare(`SELECT id,title,slug,category,thumbnail,excerpt,content,author,
+    status,is_featured,views,created_at,updated_at,published_at FROM news_articles
+    WHERE slug=? AND status='published'`).get(slug);
+  const related = db.prepare(`SELECT id,title,slug,category,thumbnail,excerpt,author,views,published_at
+    FROM news_articles WHERE status='published' AND id<>?
+    ORDER BY (category=?) DESC,published_at DESC,id DESC LIMIT 4`).all(article.id, article.category);
+  res.set('Cache-Control', 'no-store');
+  res.json({ article: { ...article, gallery: getNewsGallery(article.id) }, related });
+});
+app.get('/api/admin/news', requireAdmin, (req, res) => {
+  const articles = db.prepare(`SELECT id,title,slug,category,thumbnail,excerpt,content,author,status,
+    is_featured,views,created_at,updated_at,published_at FROM news_articles
+    ORDER BY updated_at DESC,id DESC`).all().map(article => ({
+    ...article,
+    gallery: getNewsGallery(article.id)
+  }));
+  res.json({ articles, categories: NEWS_CATEGORIES });
+});
+app.post('/api/admin/news', requireAdmin, (req, res) => {
+  const parsed = normalizeNewsInput(req.body, null, req.session.username || 'Admin IFL');
+  if (parsed.error) return apiError(res, parsed.error);
+  const article = parsed.article;
+  const saved = db.transaction(() => {
+    if (article.is_featured) db.prepare('UPDATE news_articles SET is_featured=0 WHERE is_featured=1').run();
+    return db.prepare(`INSERT INTO news_articles(
+      title,slug,category,excerpt,content,author,status,is_featured,published_at
+    ) VALUES(?,?,?,?,?,?,?,?,CASE WHEN ?='published' THEN CURRENT_TIMESTAMP ELSE NULL END)`)
+      .run(article.title, uniqueNewsSlug(article.title), article.category, article.excerpt,
+        article.content, article.author, article.status, article.is_featured ? 1 : 0, article.status);
+  })();
+  const id = Number(saved.lastInsertRowid);
+  const created = db.prepare('SELECT slug FROM news_articles WHERE id=?').get(id);
+  res.status(201).json({ ok: true, id, slug: created.slug });
+});
+app.put('/api/admin/news/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID berita tidak valid.');
+  const existing = db.prepare('SELECT * FROM news_articles WHERE id=?').get(id);
+  if (!existing) return apiError(res, 'Berita tidak ditemukan.', 404);
+  const parsed = normalizeNewsInput(req.body, existing, req.session.username || 'Admin IFL');
+  if (parsed.error) return apiError(res, parsed.error);
+  const article = parsed.article;
+  db.transaction(() => {
+    if (article.is_featured) db.prepare('UPDATE news_articles SET is_featured=0 WHERE id<>?').run(id);
+    db.prepare(`UPDATE news_articles SET title=?,category=?,excerpt=?,content=?,author=?,status=?,
+      is_featured=?,updated_at=CURRENT_TIMESTAMP,
+      published_at=CASE WHEN ?='published' THEN COALESCE(published_at,CURRENT_TIMESTAMP) ELSE NULL END
+      WHERE id=?`).run(article.title, article.category, article.excerpt, article.content,
+      article.author, article.status, article.is_featured ? 1 : 0, article.status, id);
+  })();
+  res.json({ ok: true });
 });
 app.get('/api/public/registrations/:token', requireLinkRegistration, (req, res) => {
   const token = String(req.params.token || '');
@@ -5097,6 +5306,15 @@ app.use('/team-logos', express.static(TEAM_LOGOS_DIR, {
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   }
 }));
+app.use('/news-images', express.static(NEWS_IMAGES_DIR, {
+  dotfiles: 'deny',
+  index: false,
+  fallthrough: true,
+  setHeaders(res) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  }
+}));
 
 const logoContentTypes = new Map([
   ['image/png', { extension: 'png', signature: buffer => buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) }],
@@ -5133,6 +5351,137 @@ async function removeLogoIfUnused(name) {
     ].some(member => member.photo === name));
   if (!referencedByPendingRoster) await removeStoredLogo(name);
 }
+
+app.put('/api/admin/news/:id/thumbnail', requireAdmin, newsImageLimiter, express.raw({
+  type: ['image/png', 'image/jpeg', 'image/webp'],
+  limit: '5mb'
+}), async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID berita tidak valid.');
+  const article = db.prepare('SELECT thumbnail FROM news_articles WHERE id=?').get(id);
+  if (!article) return apiError(res, 'Berita tidak ditemukan.', 404);
+  const image = logoContentTypes.get(req.get('content-type'));
+  if (!Buffer.isBuffer(req.body) || !req.body.length ||
+      !image || !validImageUpload(req.get('content-type'), req.body)) {
+    return apiError(res, 'Pilih gambar PNG, JPG, atau WEBP yang valid.');
+  }
+  const filename = `${randomUUID()}.${image.extension}`;
+  try {
+    await fs.promises.writeFile(path.join(NEWS_IMAGES_DIR, filename), req.body, { flag: 'wx' });
+    db.prepare(`UPDATE news_articles SET thumbnail=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+      .run(filename, id);
+  } catch (error) {
+    try {
+      await removeStoredNewsImage(filename);
+    } catch (cleanupError) {
+      console.error('Gagal membersihkan thumbnail berita yang tidak tersimpan:', cleanupError);
+    }
+    return next(error);
+  }
+  if (article.thumbnail) {
+    try {
+      await removeStoredNewsImage(article.thumbnail);
+    } catch (error) {
+      return next(error);
+    }
+  }
+  res.json({ ok: true, thumbnail: filename });
+});
+app.delete('/api/admin/news/:id/thumbnail', requireAdmin, async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID berita tidak valid.');
+  const article = db.prepare('SELECT thumbnail FROM news_articles WHERE id=?').get(id);
+  if (!article) return apiError(res, 'Berita tidak ditemukan.', 404);
+  db.prepare(`UPDATE news_articles SET thumbnail=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?`).run(id);
+  try {
+    await removeStoredNewsImage(article.thumbnail);
+  } catch (error) {
+    return next(error);
+  }
+  res.json({ ok: true });
+});
+app.post('/api/admin/news/:id/gallery', requireAdmin, newsImageLimiter, express.raw({
+  type: ['image/png', 'image/jpeg', 'image/webp'],
+  limit: '5mb'
+}), async (req, res, next) => {
+  const newsId = Number(req.params.id);
+  if (!Number.isInteger(newsId) || newsId < 1) return apiError(res, 'ID berita tidak valid.');
+  if (!db.prepare('SELECT id FROM news_articles WHERE id=?').get(newsId)) {
+    return apiError(res, 'Berita tidak ditemukan.', 404);
+  }
+  const image = logoContentTypes.get(req.get('content-type'));
+  if (!Buffer.isBuffer(req.body) || !req.body.length ||
+      !image || !validImageUpload(req.get('content-type'), req.body)) {
+    return apiError(res, 'Pilih gambar PNG, JPG, atau WEBP yang valid.');
+  }
+  const filename = `${randomUUID()}.${image.extension}`;
+  try {
+    await fs.promises.writeFile(path.join(NEWS_IMAGES_DIR, filename), req.body, { flag: 'wx' });
+  } catch (error) {
+    return next(error);
+  }
+  let inserted;
+  try {
+    inserted = db.transaction(() => {
+      const count = db.prepare('SELECT COUNT(*) AS count FROM news_gallery_images WHERE news_id=?').get(newsId).count;
+      if (count >= 12) return { error: 'Setiap berita maksimal memiliki 12 foto galeri.' };
+      const result = db.prepare(`INSERT INTO news_gallery_images(news_id,image_name,sort_order)
+        VALUES(?,?,(SELECT COALESCE(MAX(sort_order)+1,0) FROM news_gallery_images WHERE news_id=?))`)
+        .run(newsId, filename, newsId);
+      db.prepare('UPDATE news_articles SET updated_at=CURRENT_TIMESTAMP WHERE id=?').run(newsId);
+      return { id: Number(result.lastInsertRowid) };
+    })();
+  } catch (error) {
+    try {
+      await removeStoredNewsImage(filename);
+    } catch (cleanupError) {
+      console.error('Gagal membersihkan foto galeri berita yang tidak tersimpan:', cleanupError);
+    }
+    return next(error);
+  }
+  if (inserted.error) {
+    try {
+      await removeStoredNewsImage(filename);
+    } catch (error) {
+      return next(error);
+    }
+    return apiError(res, inserted.error, 409);
+  }
+  res.status(201).json({ ok: true, image: { id: inserted.id, image_name: filename } });
+});
+app.delete('/api/admin/news/:id/gallery/:imageId', requireAdmin, async (req, res, next) => {
+  const newsId = Number(req.params.id);
+  const imageId = Number(req.params.imageId);
+  if (!Number.isInteger(newsId) || newsId < 1 || !Number.isInteger(imageId) || imageId < 1) {
+    return apiError(res, 'ID berita atau foto galeri tidak valid.');
+  }
+  const image = db.prepare(`SELECT id,image_name FROM news_gallery_images
+    WHERE id=? AND news_id=?`).get(imageId, newsId);
+  if (!image) return apiError(res, 'Foto galeri tidak ditemukan.', 404);
+  db.prepare('DELETE FROM news_gallery_images WHERE id=?').run(imageId);
+  db.prepare('UPDATE news_articles SET updated_at=CURRENT_TIMESTAMP WHERE id=?').run(newsId);
+  try {
+    await removeStoredNewsImage(image.image_name);
+  } catch (error) {
+    return next(error);
+  }
+  res.json({ ok: true });
+});
+app.delete('/api/admin/news/:id', requireAdmin, async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return apiError(res, 'ID berita tidak valid.');
+  const article = db.prepare('SELECT id,thumbnail FROM news_articles WHERE id=?').get(id);
+  if (!article) return apiError(res, 'Berita tidak ditemukan.', 404);
+  const images = db.prepare('SELECT image_name FROM news_gallery_images WHERE news_id=?')
+    .all(id).map(image => image.image_name);
+  db.prepare('DELETE FROM news_articles WHERE id=?').run(id);
+  try {
+    await Promise.all([article.thumbnail, ...images].filter(Boolean).map(removeStoredNewsImage));
+  } catch (error) {
+    return next(error);
+  }
+  res.json({ ok: true });
+});
 
 async function clearLinkRegistrationData() {
   const registrations = db.prepare(`SELECT id,event_id,team_name,logo_name,status
@@ -6646,6 +6995,32 @@ function seoDocument(req, res, fileName) {
     res.type('html').send(html.replace('</head>', `${seoTags}</head>`));
   });
 }
+function newsDetailDocument(req, res, slug) {
+  const article = db.prepare(`SELECT title,slug,category,thumbnail,excerpt,content,author,published_at
+    FROM news_articles WHERE slug=? AND status='published'`).get(slug);
+  if (!article) return res.status(404).send('Berita tidak ditemukan.');
+  const filePath = path.join(__dirname, 'public', 'news-detail.html');
+  fs.readFile(filePath, 'utf8', (error, html) => {
+    if (error) return res.status(404).send('Halaman berita tidak ditemukan.');
+    const baseUrl = getSeoBaseUrl(req);
+    const pageTitle = `${article.title} — Berita IFL Event`;
+    const description = article.excerpt || article.content.slice(0, 300);
+    const canonicalUrl = `${baseUrl}/berita/${article.slug}`;
+    const imageUrl = article.thumbnail ? `${baseUrl}/news-images/${encodeURIComponent(article.thumbnail)}` : '';
+    let document = html
+      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeXml(pageTitle)}</title>`)
+      .replace(/<meta name="description" content="[^"]*">/i, `<meta name="description" content="${escapeXml(description)}">`)
+      .replace(/<meta property="og:title" content="[^"]*">/i, `<meta property="og:title" content="${escapeXml(pageTitle)}">`)
+      .replace(/<meta property="og:description" content="[^"]*">/i, `<meta property="og:description" content="${escapeXml(description)}">`);
+    const seoTags = [
+      `<link rel="canonical" href="${escapeXml(canonicalUrl)}">`,
+      `<meta property="og:url" content="${escapeXml(canonicalUrl)}">`,
+      imageUrl ? `<meta property="og:image" content="${escapeXml(imageUrl)}">` : ''
+    ].join('');
+    document = document.replace('</head>', `${seoTags}</head>`);
+    res.type('html').send(document);
+  });
+}
 app.get('/robots.txt', (req, res) => {
   const baseUrl = getSeoBaseUrl(req);
   res.type('text/plain').send([
@@ -6667,6 +7042,7 @@ app.get('/sitemap.xml', (req, res) => {
   const baseUrl = getSeoBaseUrl(req);
   const urls = [
     { loc: `${baseUrl}/`, changefreq: 'daily', priority: '1.0' },
+    { loc: `${baseUrl}/berita`, changefreq: 'daily', priority: '0.8' },
     { loc: `${baseUrl}/tim`, changefreq: 'daily', priority: '0.8' }
   ];
   const events = db.prepare('SELECT id,created_at,start_date FROM events ORDER BY id DESC').all();
@@ -6675,6 +7051,14 @@ app.get('/sitemap.xml', (req, res) => {
     lastmod: String(event.start_date || event.created_at || '').slice(0, 10),
     changefreq: 'daily',
     priority: '0.9'
+  }));
+  const articles = db.prepare(`SELECT slug,published_at,updated_at FROM news_articles
+    WHERE status='published' ORDER BY published_at DESC,id DESC`).all();
+  articles.forEach(article => urls.push({
+    loc: `${baseUrl}/berita/${article.slug}`,
+    lastmod: String(article.updated_at || article.published_at || '').slice(0, 10),
+    changefreq: 'weekly',
+    priority: '0.7'
   }));
   const body = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -6688,6 +7072,16 @@ ${urls.map(url => `  <url>
   res.type('application/xml').send(body);
 });
 app.get('/', (req, res) => seoDocument(req, res, 'index.html'));
+app.get(['/berita', '/news'], (req, res) => {
+  if (req.path === '/news') return res.redirect(301, '/berita');
+  return seoDocument(req, res, 'news.html');
+});
+app.get(['/berita/:slug', '/news/:slug'], (req, res) => {
+  const slug = String(req.params.slug || '');
+  if (req.path.startsWith('/news/')) return res.redirect(301, `/berita/${encodeURIComponent(slug)}`);
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return res.status(404).send('Berita tidak ditemukan.');
+  return newsDetailDocument(req, res, slug);
+});
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 app.get('/event/:id', (req, res) => seoDocument(req, res, 'event.html'));
 app.get(['/login-tim', '/akun-tim'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'team.html')));
@@ -6702,7 +7096,14 @@ app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'adm
 app.use((err, req, res, next) => {
   console.error(err);
   if (res.headersSent) return next(err);
-  if (err.type === 'entity.too.large') return apiError(res, req.path.includes('/logos/') ? 'Ukuran setiap file logo maksimal 1 MB.' : 'Ukuran file maksimal 2 MB.', 413);
+  if (err.type === 'entity.too.large') {
+    const message = req.path.includes('/news/')
+      ? 'Ukuran setiap gambar berita maksimal 5 MB.'
+      : req.path.includes('/logos/')
+        ? 'Ukuran setiap file logo maksimal 1 MB.'
+        : 'Ukuran file maksimal 2 MB.';
+    return apiError(res, message, 413);
+  }
   if (err.status === 415) return apiError(res, 'Format file tidak didukung.', 415);
   res.status(500).json({ error: 'Terjadi kesalahan server. Periksa log aplikasi.' });
 });

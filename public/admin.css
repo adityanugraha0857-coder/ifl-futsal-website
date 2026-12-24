@@ -245,3 +245,19 @@
 @media(max-width:500px){.team-registration-review-card{padding:13px}.team-registration-review-team h4{font-size:19px}}
 @media(prefers-reduced-motion:reduce){.admin-panel.active{animation:none}.admin-tab,.admin-btn,.mini-btn{transition:none}}
 @media(max-width:650px){.admin-team-grid{grid-template-columns:1fr}.admin-team-card-main{grid-template-columns:54px minmax(0,1fr)}.admin-team-logo{width:54px;height:54px}.admin-team-detail{padding:12px}.admin-team-detail-logo{width:68px;height:68px;flex-basis:68px}.admin-team-detail-heading h2{font-size:25px!important}.admin-roster-member{grid-template-columns:50px minmax(0,1fr);align-items:start}.admin-roster-member.staff{grid-template-columns:44px minmax(0,1fr)}.admin-roster-photo{width:50px;height:60px}.admin-roster-member>.team-verification-badge{grid-column:2}.admin-roster-actions{grid-column:1/-1}.admin-member-dialog{padding:20px 15px}}
+.admin-tabs{grid-template-columns:repeat(10,minmax(0,1fr))}
+@media(max-width:1000px){.admin-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:650px){.admin-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.news-admin-thumbnail{display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:#8e8779;font-size:10px}
+.news-admin-thumbnail img{width:110px;height:72px;object-fit:cover;border:1px solid #554729;border-radius:6px}
+.news-admin-gallery{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:8px}
+.news-admin-gallery-item{position:relative;aspect-ratio:1;background:#0a0a08;border:1px solid #39352a}
+.news-admin-gallery-item img{width:100%;height:100%;object-fit:cover}
+.news-admin-gallery-item button{position:absolute;bottom:4px;left:4px;right:4px;background:rgba(10,10,8,.9)}
+.news-admin-status,.news-admin-featured-label{display:inline-block;font-size:8px;font-weight:900;letter-spacing:.7px}
+.news-admin-status.published{color:#8ed2a4}
+.news-admin-status.draft{color:#c3b28b}
+.news-admin-featured-label{margin-top:5px;color:var(--gold)}
+.form-field label.news-featured-toggle{min-height:39px;display:flex;align-items:center;gap:9px;color:var(--gold);cursor:pointer}
+.news-featured-toggle input{width:16px;height:16px;accent-color:var(--gold)}
+@media(max-width:650px){.news-admin-gallery{grid-template-columns:repeat(3,minmax(0,1fr))}.news-admin-thumbnail img{width:90px;height:60px}}

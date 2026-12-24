@@ -33,9 +33,10 @@
       venue: 'Pontianak, Kalimantan Barat',
       about: 'IFL Event menghadirkan kompetisi futsal, kegiatan komunitas, expo, dan seminar. Bersama Proton Academy Pontianak, kami mendukung perkembangan talenta futsal dan semangat sportivitas.'
     },
-    sponsors: []
+    sponsors: [],
+    news: []
   };
-  const state = { events: [], matches: [], settings: {}, sponsors: [] };
+  const state = { events: [], matches: [], settings: {}, sponsors: [], news: [] };
 
   function eventCard(e) {
     const start = formatDate(e.start_date);
@@ -84,6 +85,20 @@
       <span class="sponsor-role">${escapeHtml(sponsor.role || sponsor.name)}</span>
       <img src="/team-logos/${encodeURIComponent(sponsor.logo_name)}" alt="Logo ${escapeHtml(sponsor.name)}" loading="lazy">
     </a>`).join('') : '<p class="sponsor-empty">Belum ada sponsor.</p>';
+    const news = Array.isArray(state.news) ? state.news.slice(0, 3) : [];
+    $('#homeNewsGrid').innerHTML = news.length ? news.map(article => `<article class="news-home-card">
+      <a class="news-home-image" href="/berita/${encodeURIComponent(article.slug)}" aria-label="Baca ${escapeHtml(article.title)}">
+        ${article.thumbnail
+          ? `<img src="/news-images/${encodeURIComponent(article.thumbnail)}" alt="${escapeHtml(article.title)}" loading="lazy">`
+          : '<span aria-hidden="true">IFL</span>'}
+      </a>
+      <div class="news-home-body">
+        <div><span>${escapeHtml(article.category)}</span><time>${escapeHtml(formatDate(String(article.published_at||'').slice(0,10)))}</time></div>
+        <h3><a href="/berita/${encodeURIComponent(article.slug)}">${escapeHtml(article.title)}</a></h3>
+        <p>${escapeHtml(article.excerpt || '')}</p>
+        <a class="news-home-read" href="/berita/${encodeURIComponent(article.slug)}">BACA SELENGKAPNYA ↗</a>
+      </div>
+    </article>`).join('') : '<div class="loading-card">Berita terbaru IFL akan ditampilkan di sini.</div>';
     const s = state.settings;
     $('#contactName').textContent = s.contact_name || 'Panitia IFL Event';
     $('#contactVenue').textContent = s.venue || 'Pontianak, Kalimantan Barat';

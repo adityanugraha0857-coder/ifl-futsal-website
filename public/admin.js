@@ -4,9 +4,10 @@
   const $$ = s => [...document.querySelectorAll(s)];
   const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtDate = v => { if(!v) return '—'; const d=new Date(`${v}T00:00:00`); return Number.isNaN(d.getTime())?v:new Intl.DateTimeFormat('id-ID',{day:'2-digit',month:'short',year:'numeric'}).format(d); };
-  const state = { events: [], matches: [], sponsors: [], team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '', registrationLineups: {}, approvedTeamSearch: '', approvedPlayerSearch: '', selectedApprovedTeamId: null };
+  const state = { events: [], matches: [], sponsors: [], news: [], newsCategories: [], selectedNewsId: null, team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '', registrationLineups: {}, approvedTeamSearch: '', approvedPlayerSearch: '', selectedApprovedTeamId: null };
   const matchFilters = { event: 'all', category: 'all', date: 'all' };
   const logoPreviewUrls = { home: '', away: '' };
+  let newsThumbnailPreviewUrl = '';
   let eventCategoryBirthYearMinimums = {};
   const msg = (id, text, error=false) => { const el=$(id); el.textContent=text; el.classList.toggle('error',error); };
   async function api(url, options={}) {
@@ -227,15 +228,22 @@
     catch { showLogin('Server belum dapat dihubungi. Pastikan aplikasi berjalan.',true); }
   }
   async function refreshData() {
-    const [data,teamPlayers,teams,voting]=await Promise.all([
+    const [data,teamPlayers,teams,voting,news]=await Promise.all([
       api('/api/admin/data'),
       api('/api/admin/team-players'),
       api('/api/admin/teams'),
-      api('/api/admin/voting')
+      api('/api/admin/voting'),
+      api('/api/admin/news')
     ]);
-    Object.assign(state,data,{team_players:teamPlayers,teams:teams.teams||[],voting});
+    Object.assign(state,data,{
+      team_players:teamPlayers,
+      teams:teams.teams||[],
+      voting,
+      news:news.articles||[],
+      newsCategories:news.categories||[]
+    });
     state.registrationLineups={};
-    renderTables(); renderSponsors(); renderTeamPlayers(); renderTeamAccounts(); renderVoting(); fillSettings(); fillEventOptions(); fillAdminEventTeamRegistrationOptions();
+    renderTables(); renderSponsors(); renderNews(); renderTeamPlayers(); renderTeamAccounts(); renderVoting(); fillSettings(); fillEventOptions(); fillAdminEventTeamRegistrationOptions();
   }
   function fillAdminEventTeamRegistrationOptions() {
     $('#adminRegistrationEvent').innerHTML='<option value="">Pilih event</option>'+state.events.map(event =>
@@ -581,6 +589,74 @@
       <td><a href="${escapeHtml(sponsor.link_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sponsor.link_url)}</a></td>
       <td><button class="mini-btn delete" type="button" data-delete-sponsor="${sponsor.id}">Hapus</button></td>
     </tr>`).join(''):'<tr><td colspan="4">Belum ada sponsor. Tambahkan sponsor melalui form di atas.</td></tr>';
+  }
+  function renderNewsGallery(images=[]) {
+    $('#newsGalleryAdmin').innerHTML=images.length?images.map(image=>`<div class="news-admin-gallery-item">
+      <img src="/news-images/${encodeURIComponent(image.image_name)}" alt="Foto galeri berita" loading="lazy">
+      <button class="mini-btn delete" type="button" data-delete-news-gallery-image="${image.id}" aria-label="Hapus foto galeri">HAPUS</button>
+    </div>`).join(''):'<span class="password-hint">Foto galeri yang tersimpan akan tampil di sini.</span>';
+  }
+  function setNewsThumbnailPreview(src,status) {
+    if(newsThumbnailPreviewUrl) URL.revokeObjectURL(newsThumbnailPreviewUrl);
+    newsThumbnailPreviewUrl='';
+    const preview=$('#newsThumbnailPreview');
+    if(src) {
+      preview.src=src;
+      preview.hidden=false;
+    } else {
+      preview.removeAttribute('src');
+      preview.hidden=true;
+    }
+    $('#newsThumbnailStatus').textContent=status;
+  }
+  function renderNews() {
+    const categories=state.newsCategories||[];
+    const selected=$('#newsCategory').value;
+    $('#newsCategory').innerHTML='<option value="">Pilih kategori berita</option>'+categories.map(category=>
+      `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('');
+    if(categories.includes(selected)) $('#newsCategory').value=selected;
+    const articles=Array.isArray(state.news)?state.news:[];
+    $('#newsTable').innerHTML=articles.length?articles.map(article=>`<tr>
+      <td><b>${escapeHtml(article.title)}</b>${article.is_featured?'<br><span class="news-admin-featured-label">BERITA UNGGULAN</span>':''}<br><span class="password-hint">${escapeHtml(fmtDate(String(article.published_at||article.updated_at||'').slice(0,10)))}</span></td>
+      <td>${escapeHtml(article.category)}</td>
+      <td><span class="news-admin-status ${article.status==='published'?'published':'draft'}">${article.status==='published'?'PUBLISHED':'DRAFT'}</span></td>
+      <td>${Number(article.views)||0}</td>
+      <td><div class="table-actions"><button class="mini-btn" type="button" data-edit-news="${article.id}">Edit</button>${article.status==='published'?`<a class="mini-btn" href="/berita/${encodeURIComponent(article.slug)}" target="_blank" rel="noopener noreferrer">Lihat</a>`:''}<button class="mini-btn delete" type="button" data-delete-news="${article.id}" data-news-title="${escapeHtml(article.title)}">Hapus</button></div></td>
+    </tr>`).join(''):'<tr><td colspan="5">Belum ada berita. Gunakan formulir di atas untuk membuat berita pertama.</td></tr>';
+  }
+  function resetNewsForm() {
+    $('#newsForm').reset();
+    $('#newsArticleId').value='';
+    $('#newsFormTitle').textContent='Tulis berita baru';
+    $('#newsAuthor').value=state.username||'Admin IFL';
+    $('#newsThumbnail').value='';
+    $('#newsThumbnailRemove').hidden=true;
+    $('#newsFeatured').checked=false;
+    state.selectedNewsId=null;
+    setNewsThumbnailPreview('','Belum ada thumbnail.');
+    renderNewsGallery();
+    msg('#newsMessage','');
+  }
+  function editNews(id) {
+    const article=state.news.find(item=>item.id===Number(id));
+    if(!article) return;
+    $('#newsArticleId').value=article.id;
+    $('#newsTitle').value=article.title;
+    $('#newsCategory').value=article.category;
+    $('#newsAuthor').value=article.author;
+    $('#newsExcerpt').value=article.excerpt||'';
+    $('#newsContent').value=article.content||'';
+    $('#newsStatus').value=article.status;
+    $('#newsFeatured').checked=Boolean(article.is_featured);
+    $('#newsThumbnail').value='';
+    $('#newsThumbnailRemove').hidden=!article.thumbnail;
+    $('#newsFormTitle').textContent='Edit berita';
+    state.selectedNewsId=article.id;
+    setNewsThumbnailPreview(article.thumbnail?`/news-images/${encodeURIComponent(article.thumbnail)}`:'',
+      article.thumbnail?'Thumbnail saat ini. Pilih file baru untuk menggantinya.':'Belum ada thumbnail.');
+    renderNewsGallery(article.gallery||[]);
+    activatePanel('newsPanel');
+    $('#newsForm').scrollIntoView({behavior:'smooth',block:'start'});
   }
   function renderTeamPlayers() {
     const teams=Array.isArray(state.teams)?state.teams:[];
@@ -1308,6 +1384,118 @@
       msg('#sponsorMessage','Sponsor berhasil dihapus.');
     } catch(err) {
       msg('#sponsorMessage',err.message,true);
+    }
+  });
+  $('#newsForm').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const form=event.currentTarget;
+    const submit=form.querySelector('button[type="submit"]');
+    const thumbnail=$('#newsThumbnail').files[0]||null;
+    const galleryFiles=[...$('#newsGalleryFiles').files];
+    if(thumbnail&&thumbnail.size>5*1024*1024) {
+      msg('#newsMessage','Ukuran thumbnail maksimal 5 MB.',true);
+      return;
+    }
+    if(galleryFiles.some(file=>file.size>5*1024*1024)) {
+      msg('#newsMessage','Ukuran setiap foto galeri maksimal 5 MB.',true);
+      return;
+    }
+    const current=state.news.find(article=>article.id===Number($('#newsArticleId').value));
+    if((current?.gallery?.length||0)+galleryFiles.length>12) {
+      msg('#newsMessage','Galeri setiap berita maksimal 12 foto.',true);
+      return;
+    }
+    submit.disabled=true;
+    msg('#newsMessage','Menyimpan berita...');
+    let savedId=Number($('#newsArticleId').value)||null;
+    try {
+      const payload={
+        title:$('#newsTitle').value,
+        category:$('#newsCategory').value,
+        author:$('#newsAuthor').value,
+        excerpt:$('#newsExcerpt').value,
+        content:$('#newsContent').value,
+        status:$('#newsStatus').value,
+        is_featured:$('#newsFeatured').checked
+      };
+      if(savedId) {
+        await api(`/api/admin/news/${savedId}`,{method:'PUT',body:json(payload)});
+      } else {
+        const created=await api('/api/admin/news',{method:'POST',body:json(payload)});
+        savedId=created.id;
+        $('#newsArticleId').value=savedId;
+        state.selectedNewsId=savedId;
+      }
+      if(thumbnail) await api(`/api/admin/news/${savedId}/thumbnail`,{method:'PUT',body:thumbnail});
+      for(const file of galleryFiles) {
+        await api(`/api/admin/news/${savedId}/gallery`,{method:'POST',body:file});
+      }
+      await refreshData();
+      resetNewsForm();
+      msg('#newsMessage',`Berita berhasil disimpan${payload.status==='published'?' dan dipublikasikan':' sebagai draft'}.`);
+    } catch(error) {
+      msg('#newsMessage',savedId
+        ?`Berita tersimpan, tetapi unggahan media atau proses lanjutan gagal: ${error.message}`
+        :error.message,true);
+    } finally {
+      submit.disabled=false;
+    }
+  });
+  $('#newsFormReset').addEventListener('click',resetNewsForm);
+  $('#newsThumbnail').addEventListener('change',event=>{
+    const file=event.target.files[0];
+    if(!file) return;
+    if(newsThumbnailPreviewUrl) URL.revokeObjectURL(newsThumbnailPreviewUrl);
+    newsThumbnailPreviewUrl=URL.createObjectURL(file);
+    $('#newsThumbnailPreview').src=newsThumbnailPreviewUrl;
+    $('#newsThumbnailPreview').hidden=false;
+    $('#newsThumbnailStatus').textContent=`Thumbnail baru: ${file.name}`;
+  });
+  $('#newsThumbnailRemove').addEventListener('click',async()=>{
+    const id=Number($('#newsArticleId').value);
+    if(!id) return;
+    if(!confirm('Hapus thumbnail berita ini?')) return;
+    try {
+      await api(`/api/admin/news/${id}/thumbnail`,{method:'DELETE'});
+      await refreshData();
+      editNews(id);
+      msg('#newsMessage','Thumbnail berita berhasil dihapus.');
+    } catch(error) {
+      msg('#newsMessage',error.message,true);
+    }
+  });
+  $('#newsTable').addEventListener('click',async event=>{
+    const edit=event.target.closest('[data-edit-news]');
+    if(edit) {
+      editNews(edit.dataset.editNews);
+      return;
+    }
+    const remove=event.target.closest('[data-delete-news]');
+    if(!remove) return;
+    const title=remove.dataset.newsTitle;
+    if(!confirm(`Hapus berita "${title}" beserta thumbnail dan seluruh foto galerinya?`)) return;
+    remove.disabled=true;
+    try {
+      await api(`/api/admin/news/${remove.dataset.deleteNews}`,{method:'DELETE'});
+      if(Number($('#newsArticleId').value)===Number(remove.dataset.deleteNews)) resetNewsForm();
+      await refreshData();
+      msg('#newsMessage',`Berita "${title}" berhasil dihapus.`);
+    } catch(error) {
+      msg('#newsMessage',error.message,true);
+      remove.disabled=false;
+    }
+  });
+  $('#newsGalleryAdmin').addEventListener('click',async event=>{
+    const remove=event.target.closest('[data-delete-news-gallery-image]');
+    if(!remove||!confirm('Hapus foto ini dari galeri berita?')) return;
+    const newsId=Number($('#newsArticleId').value);
+    try {
+      await api(`/api/admin/news/${newsId}/gallery/${remove.dataset.deleteNewsGalleryImage}`,{method:'DELETE'});
+      await refreshData();
+      editNews(newsId);
+      msg('#newsMessage','Foto galeri berhasil dihapus.');
+    } catch(error) {
+      msg('#newsMessage',error.message,true);
     }
   });
   $('#passwordForm').addEventListener('submit',async e=>{
