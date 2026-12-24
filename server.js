@@ -41,8 +41,6 @@ const MIDTRANS_SIGNATURE_KEY = String(process.env.MIDTRANS_SIGNATURE_KEY || MIDT
 const MIDTRANS_ENV = process.env.MIDTRANS_ENV || 'sandbox';
 const NEWS_CATEGORIES = [
   'Perlombaan',
-  'Jadwal Pertandingan',
-  'Hasil Pertandingan',
   'Informasi Peserta',
   'Pengumuman',
   'Galeri Kegiatan'
@@ -506,6 +504,9 @@ db.exec(`
     applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 `);
+db.prepare(`UPDATE news_articles
+  SET category='Perlombaan', updated_at=CURRENT_TIMESTAMP
+  WHERE category IN ('Jadwal Pertandingan','Hasil Pertandingan')`).run();
 db.exec(`DROP TABLE IF EXISTS ifl_access_logs;
   DROP TABLE IF EXISTS ifl_event_access;
   DROP TABLE IF EXISTS ifl_pass_events;

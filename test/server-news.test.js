@@ -154,7 +154,7 @@ test('public news, admin publishing, search, views, and secure image management 
       method: 'POST',
       body: JSON.stringify({
         title: 'Kabar IFL Pembukaan',
-        category: 'Jadwal Pertandingan',
+        category: 'Informasi Peserta',
         excerpt: '',
         content: 'Jadwal dan hasil pertandingan.',
         author: 'Admin IFL',
@@ -190,7 +190,7 @@ test('public news, admin publishing, search, views, and secure image management 
       method: 'PUT',
       body: JSON.stringify({
         title: 'Kabar IFL Pembukaan',
-        category: 'Jadwal Pertandingan',
+        category: 'Informasi Peserta',
         excerpt: 'Perubahan jadwal pertandingan.',
         content: 'Jadwal baru.',
         author: 'Admin IFL',
