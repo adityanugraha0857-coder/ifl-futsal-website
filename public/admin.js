@@ -38,17 +38,41 @@
       team.event_category===$('#matchCategory').value &&
       team.team_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID')===normalized);
   }
+  function matchPlayerSuggestions(side,kind) {
+    const normalize=value=>String(value||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');
+    const teamName=normalize(getMatchTeamName(side));
+    const eventId=Number($('#matchEvent').value||0);
+    const category=$('#matchCategory').value;
+    const suggestions=new Map();
+    const add=(name,number)=>{
+      const cleanName=String(name||'').trim().replace(/\s+/g,' ');
+      if(cleanName&&!suggestions.has(normalize(cleanName))) {
+        suggestions.set(normalize(cleanName),{name:cleanName,number:Number(number)>0?Number(number):''});
+      }
+    };
+    (getParticipantForSide(side)?.players||[]).forEach(player=>add(player.name,player.number));
+    for(const match of state.matches) {
+      if(normalize(match[`${side}_team`])!==teamName||Number(match.event_id||0)!==eventId||match.event_category!==category) continue;
+      (match.scorers?.[side]||[]).forEach(player=>add(player.name,player.number));
+      (match.cards?.[side]||[]).forEach(player=>add(player.name,player.number));
+    }
+    return [...suggestions.values()].sort((first,second)=>first.name.localeCompare(second.name,'id'));
+  }
+  function playerSuggestionsMarkup(side,kind) {
+    return `<datalist id="${side}${kind}Suggestions">${matchPlayerSuggestions(side,kind).map(player=>
+      `<option value="${escapeHtml(player.name)}">${player.number?`#${escapeHtml(player.number)}`:''}</option>`
+    ).join('')}</datalist>`;
+  }
   function fillScorers(side, scorers=[]) {
     const players=getParticipantForSide(side)?.players||[];
-    const addButton=$(`#add${side==='home'?'Home':'Away'}Scorer`);
-    addButton.disabled=!players.length;
-    $(`#${side}Scorers`).innerHTML=players.length
-      ? scorers.map(scorer=>scorerRow(side,players,scorer)).join('')
-      : '<p class="password-hint">Pilih peserta dengan roster yang sudah disetujui untuk mencatat pencetak gol.</p>';
+    $(`#${side}Scorers`).innerHTML=playerSuggestionsMarkup(side,'Scorer')+
+      scorers.map(scorer=>scorerRow(side,players,scorer)).join('');
   }
   function scorerRow(side,players,scorer={}) {
     return `<div class="admin-scorer-row">
       <select data-scorer-player aria-label="Pemain pencetak gol"><option value="">Pilih pemain</option>${players.map(player=>`<option value="${player.id}"${Number(scorer.player_id)===player.id?' selected':''}>#${escapeHtml(player.number)} · ${escapeHtml(player.name)}</option>`).join('')}</select>
+      <input data-scorer-name list="${side}ScorerSuggestions" maxlength="100" value="${scorer.player_id?'':escapeHtml(scorer.name||'')}" placeholder="Atau masukkan nama manual" aria-label="Nama pencetak gol">
+      <input data-scorer-number type="number" min="0" max="9999" value="${scorer.player_id?'':Number(scorer.number)>0?Number(scorer.number):''}" placeholder="No." aria-label="Nomor punggung (opsional)">
       <input data-scorer-goals type="number" min="1" max="99" value="${scorer.goals??1}" aria-label="Jumlah gol">
       <button class="mini-btn delete" data-remove-scorer type="button">Hapus</button>
     </div>`;
@@ -58,13 +82,16 @@
     const scorers=[];
     for(const row of rows) {
       const playerId=row.querySelector('[data-scorer-player]').value;
+      const playerName=row.querySelector('[data-scorer-name]').value.trim();
+      const jerseyNumber=row.querySelector('[data-scorer-number]').value;
       const goals=row.querySelector('[data-scorer-goals]').value;
-      if(!playerId&&!goals) continue;
-      if(!playerId||!goals||!Number.isInteger(Number(goals))||Number(goals)<1) {
+      if(!playerId&&!playerName) continue;
+      if(!goals||!Number.isInteger(Number(goals))||Number(goals)<1||
+         (jerseyNumber!==''&&(!Number.isInteger(Number(jerseyNumber))||Number(jerseyNumber)<0||Number(jerseyNumber)>9999))) {
         throw new Error(`Lengkapi pemain dan jumlah gol untuk tim ${side==='home'?'home':'away'}.`);
       }
       scorers.push({
-        player_id:Number(playerId),
+        ...(playerId?{player_id:Number(playerId)}:{player_name:playerName,jersey_number:jerseyNumber}),
         goals:Number(goals)
       });
     }
@@ -72,15 +99,14 @@
   }
   function fillCards(side, cards=[]) {
     const players=getParticipantForSide(side)?.players||[];
-    const addButton=$(`#add${side==='home'?'Home':'Away'}Card`);
-    addButton.disabled=!players.length;
-    $(`#${side}Cards`).innerHTML=players.length
-      ? cards.map(card=>cardRow(side,players,card)).join('')
-      : '<p class="password-hint">Pilih peserta dengan roster yang sudah disetujui untuk mencatat kartu.</p>';
+    $(`#${side}Cards`).innerHTML=playerSuggestionsMarkup(side,'Card')+
+      cards.map(card=>cardRow(side,players,card)).join('');
   }
   function cardRow(side,players,card={}) {
     return `<div class="admin-scorer-row">
       <select data-card-player aria-label="Pemain penerima kartu"><option value="">Pilih pemain</option>${players.map(player=>`<option value="${player.id}"${Number(card.player_id)===player.id?' selected':''}>#${escapeHtml(player.number)} · ${escapeHtml(player.name)}</option>`).join('')}</select>
+      <input data-card-name list="${side}CardSuggestions" maxlength="100" value="${card.player_id?'':escapeHtml(card.name||'')}" placeholder="Atau masukkan nama manual" aria-label="Nama penerima kartu">
+      <input data-card-number type="number" min="0" max="9999" value="${card.player_id?'':Number(card.number)>0?Number(card.number):''}" placeholder="No." aria-label="Nomor punggung (opsional)">
       <select data-card-type aria-label="Jenis kartu"><option value="yellow"${card.type==='yellow'?' selected':''}>Kuning</option><option value="red"${card.type==='red'?' selected':''}>Merah</option></select>
       <button class="mini-btn delete" data-remove-card type="button">Hapus</button>
     </div>`;
@@ -90,10 +116,15 @@
     const cards=[];
     for(const row of rows) {
       const playerId=row.querySelector('[data-card-player]').value;
+      const playerName=row.querySelector('[data-card-name]').value.trim();
+      const jerseyNumber=row.querySelector('[data-card-number]').value;
       const type=row.querySelector('[data-card-type]').value;
-      if(!playerId) throw new Error(`Pilih pemain penerima kartu untuk tim ${side==='home'?'home':'away'}, atau hapus baris kartu tersebut.`);
+      if(!playerId&&!playerName) continue;
+      if(jerseyNumber!==''&&(!Number.isInteger(Number(jerseyNumber))||Number(jerseyNumber)<0||Number(jerseyNumber)>9999)) {
+        throw new Error(`Nomor punggung kartu untuk tim ${side==='home'?'home':'away'} tidak valid.`);
+      }
       cards.push({
-        player_id:Number(playerId),
+        ...(playerId?{player_id:Number(playerId)}:{player_name:playerName,jersey_number:jerseyNumber}),
         type
       });
     }
@@ -119,17 +150,29 @@
   for(const side of ['home','away']) {
     $(`#add${side==='home'?'Home':'Away'}Scorer`).addEventListener('click',()=>{
       const players=getParticipantForSide(side)?.players||[];
-      if(players.length) $(`#${side}Scorers`).insertAdjacentHTML('beforeend',scorerRow(side,players));
+      $(`#${side}Scorers`).insertAdjacentHTML('beforeend',scorerRow(side,players));
     });
     $(`#${side}Scorers`).addEventListener('click',event=>{
       if(event.target.closest('[data-remove-scorer]')) event.target.closest('.admin-scorer-row').remove();
     });
+    $(`#${side}Scorers`).addEventListener('input',event=>{
+      if(event.target.matches('[data-scorer-name]')) event.target.closest('.admin-scorer-row').querySelector('[data-scorer-player]').value='';
+    });
+    $(`#${side}Scorers`).addEventListener('change',event=>{
+      if(event.target.matches('[data-scorer-player]')&&event.target.value) event.target.closest('.admin-scorer-row').querySelector('[data-scorer-name]').value='';
+    });
     $(`#add${side==='home'?'Home':'Away'}Card`).addEventListener('click',()=>{
       const players=getParticipantForSide(side)?.players||[];
-      if(players.length) $(`#${side}Cards`).insertAdjacentHTML('beforeend',cardRow(side,players));
+      $(`#${side}Cards`).insertAdjacentHTML('beforeend',cardRow(side,players));
     });
     $(`#${side}Cards`).addEventListener('click',event=>{
       if(event.target.closest('[data-remove-card]')) event.target.closest('.admin-scorer-row').remove();
+    });
+    $(`#${side}Cards`).addEventListener('input',event=>{
+      if(event.target.matches('[data-card-name]')) event.target.closest('.admin-scorer-row').querySelector('[data-card-player]').value='';
+    });
+    $(`#${side}Cards`).addEventListener('change',event=>{
+      if(event.target.matches('[data-card-player]')&&event.target.value) event.target.closest('.admin-scorer-row').querySelector('[data-card-name]').value='';
     });
   }
   function showDashboard(username) {
@@ -805,6 +848,29 @@
       button.disabled=false;
     }
   }
+  async function downloadMatchCardReport(button) {
+    button.disabled=true;
+    msg('#matchExportMessage','Menyiapkan Excel catatan pertandingan...');
+    try {
+      const response=await fetch('/api/admin/matches/cards/export',{credentials:'same-origin'});
+      if(!response.ok) {
+        let result={};
+        try { result=await response.json(); } catch {}
+        throw new Error(result.error||`Ekspor gagal (HTTP ${response.status}).`);
+      }
+      const disposition=response.headers.get('content-disposition')||'';
+      const filename=disposition.match(/filename="([^"]+)"/i)?.[1]||'catatan-gol-dan-kartu.xlsx';
+      const downloadUrl=URL.createObjectURL(await response.blob());
+      const link=document.createElement('a');
+      link.href=downloadUrl; link.download=filename; document.body.append(link); link.click(); link.remove();
+      setTimeout(()=>URL.revokeObjectURL(downloadUrl),1000);
+      msg('#matchExportMessage','Excel catatan pertandingan berhasil diunduh.');
+    } catch(error) {
+      msg('#matchExportMessage',error.message,true);
+    } finally {
+      button.disabled=false;
+    }
+  }
   function resetMatchForm() {
     $('#matchForm').reset(); $('#matchId').value=''; $('#matchFormTitle').textContent='Tambah pertandingan'; $('#cancelMatchEdit').hidden=true; ['home','away'].forEach(side=>showLogo(side,''));
     ['matchEvent','matchCategory','homeTeam','awayTeam','homeTeamSelect','awayTeamSelect','matchPhase','matchRound'].forEach(id=>{ $(`#${id}`).disabled=false; });
@@ -1094,6 +1160,9 @@
     if(type==='event') { matchFilters.category='all'; matchFilters.date='all'; }
     if(type==='category') matchFilters.date='all';
     renderMatchTable();
+  });
+  $('#downloadMatchCardReport').addEventListener('click',event=>{
+    downloadMatchCardReport(event.currentTarget);
   });
   $('#matchEvent').addEventListener('change',()=>{
     fillMatchCategoryOptions($('#matchEvent').value);

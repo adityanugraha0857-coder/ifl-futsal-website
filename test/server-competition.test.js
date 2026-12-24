@@ -829,6 +829,65 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.deepEqual(updatedLeaderboard.leaderboard.Open.map(row => [row.name, row.goals]), [['Pemain Setelah Edit', 1]]);
     assert.equal(updatedLeaderboard.leaderboard.Open[0].photo, editedTeam.players[0].photo);
     assert.equal(updatedLeaderboard.matches.find(match => match.id === nextScorerMatch.id).scorers.home[0].name, 'Pemain Setelah Edit');
+    const manualMatch = await request('/api/admin/matches', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'Open',
+        match_date: '2026-11-01',
+        home_team: 'Tim Foto Diperbarui',
+        away_team: 'Tim Lawan Manual 1',
+        home_score: 1,
+        away_score: 0,
+        status: 'Selesai',
+        phase: 'knockout',
+        scorers: {
+          home: [{ player_name: 'Pemain Gol Manual', jersey_number: 18, goals: 1 }],
+          away: []
+        },
+        cards: {
+          home: [{ player_name: 'Pemain Gol Manual', jersey_number: 18, type: 'yellow' }],
+          away: [{ player_name: 'Pemain Kartu Manual', type: 'red' }]
+        }
+      })
+    });
+    const manualFollowupMatch = await request('/api/admin/matches', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'Open',
+        match_date: '2026-11-02',
+        home_team: 'Tim Foto Diperbarui',
+        away_team: 'Tim Lawan Manual 2',
+        home_score: 1,
+        away_score: 0,
+        status: 'Selesai',
+        phase: 'knockout',
+        scorers: {
+          home: [{ player_name: 'Pemain Gol Manual', jersey_number: 18, goals: 1 }],
+          away: []
+        }
+      })
+    });
+    const manualLeaderboard = await request(`/api/public/events/${rosterEvent.id}`);
+    const manualScorerRow = manualLeaderboard.leaderboard.Open.find(row => row.name === 'Pemain Gol Manual');
+    assert.equal(manualScorerRow.goals, 2);
+    assert.equal(manualScorerRow.team, 'Tim Foto Diperbarui');
+    assert.equal(manualLeaderboard.matches.find(match => match.id === manualMatch.id).scorers.home[0].number, 18);
+    assert.equal(manualLeaderboard.matches.find(match => match.id === manualMatch.id).cards.away[0].type, 'red');
+    assert.equal(manualLeaderboard.matches.find(match => match.id === manualFollowupMatch.id).scorers.home[0].name, 'Pemain Gol Manual');
+    const matchReportResponse = await fetch(`${baseUrl}/api/admin/matches/cards/export`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(matchReportResponse.status, 200);
+    const matchReport = new ExcelJS.Workbook();
+    await matchReport.xlsx.load(await matchReportResponse.arrayBuffer());
+    const dailyReport = matchReport.getWorksheet('2026-11-01');
+    assert.ok(dailyReport);
+    const reportRows = dailyReport.getSheetValues().flat().filter(value => typeof value === 'string');
+    assert.ok(reportRows.includes('Pemain Kartu Manual'));
+    assert.ok(reportRows.includes('Kuning'));
+    assert.ok(reportRows.includes('Merah'));
     const adminRosterData = await request('/api/admin/data');
     const approvedRegistration = adminRosterData.participant_registrations.find(item =>
       item.id === rosterRegistration.registration_id

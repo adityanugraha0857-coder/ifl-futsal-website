@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="id">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-  <title>Admin Panel — IFL Event</title><link rel="shortcut icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="64x64" href="/assets/ifl-event-icon-64.png"><link rel="apple-touch-icon" sizes="180x180" href="/assets/ifl-event-icon-180.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/rosters.css?v=3"><link rel="stylesheet" href="/admin.css?v=17"><link rel="stylesheet" href="/player-pass.css?v=8"><script src="/image-processing.js" defer></script><script src="/admin.js?v=24" defer></script><script src="/admin-pass.js?v=6" defer></script>
+  <title>Admin Panel — IFL Event</title><link rel="shortcut icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="64x64" href="/assets/ifl-event-icon-64.png"><link rel="apple-touch-icon" sizes="180x180" href="/assets/ifl-event-icon-180.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/rosters.css?v=4"><link rel="stylesheet" href="/admin.css?v=17"><link rel="stylesheet" href="/player-pass.css?v=8"><script src="/image-processing.js" defer></script><script src="/admin.js?v=25" defer></script><script src="/admin-pass.js?v=6" defer></script>
 </head>
 <body class="admin-body">
   <main class="admin-shell">
@@ -205,6 +205,7 @@
             <div class="form-field full"><label for="matchManOfMatch">MAN OF THE MATCH</label><select id="matchManOfMatch"><option value="">Pilih pemain setelah pertandingan selesai</option></select></div>
             <div class="form-field full">
               <label>PENCETAK GOL HOME</label>
+              <small class="password-hint">Pilih pemain roster atau ketik nama secara manual. Nama yang pernah dicatat untuk tim dan kategori yang sama akan menjadi saran pada pertandingan berikutnya.</small>
               <div id="homeScorers" class="admin-scorer-list"></div>
               <button class="mini-btn" id="addHomeScorer" type="button">+ TAMBAH PENCETAK GOL HOME</button>
             </div>
@@ -215,6 +216,7 @@
             </div>
             <div class="form-field full">
               <label>KARTU HOME</label>
+              <small class="password-hint">Pilih pemain roster atau masukkan nama manual; jenis kartu kuning/merah ikut dicatat.</small>
               <div id="homeCards" class="admin-scorer-list"></div>
               <button class="mini-btn" id="addHomeCard" type="button">+ TAMBAH KARTU HOME</button>
             </div>
@@ -232,6 +234,9 @@
           </div><p class="password-hint" id="generatedMatchNote" hidden>Pertandingan ini bagian dari bagan otomatis. Peserta dan fase diisi sistem; atur tanggal, lokasi, skor, dan penalti di sini. Skor imbang pada babak gugur harus diputuskan dengan adu penalti.</p><button class="admin-btn" type="submit">SIMPAN PERTANDINGAN ↗</button> <button class="admin-btn secondary" id="cancelMatchEdit" type="button" hidden>BATAL EDIT</button><p class="form-message" id="matchMessage" role="status"></p>
         </form></div>
         <div class="admin-card"><h2>Jadwal & hasil</h2>
+          <p class="password-hint">Ekspor catatan pertandingan dan kartu ke Excel. Setiap tanggal pertandingan dibuat pada sheet terpisah.</p>
+          <button class="admin-btn secondary" id="downloadMatchCardReport" type="button">UNDUH CATATAN GOL & KARTU EXCEL</button>
+          <p class="form-message" id="matchExportMessage" role="status"></p>
           <div class="admin-match-navigation" id="matchFilterNavigation">
             <div class="admin-match-filter-group"><b>EVENT</b><nav id="matchEventNav" aria-label="Filter event"></nav></div>
             <div class="admin-match-filter-group"><b>KATEGORI</b><nav id="matchCategoryNav" aria-label="Filter kategori"></nav></div>

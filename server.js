@@ -1256,7 +1256,7 @@ function getPublicMatches(eventId = null) {
     if (match) match.scorers[scorer.team_side].push({
       player_id: scorer.player_id,
       name: scorer.player_name,
-      number: scorer.jersey_number,
+      number: scorer.jersey_number > 0 ? scorer.jersey_number : null,
       goals: scorer.goals,
       minute: scorer.minute,
       half: scorer.half
@@ -1267,7 +1267,7 @@ function getPublicMatches(eventId = null) {
     if (match) match.cards[card.team_side].push({
       player_id: card.player_id,
       name: card.player_name,
-      number: card.jersey_number,
+      number: card.jersey_number > 0 ? card.jersey_number : null,
       type: card.card_type,
       minute: card.minute,
       half: card.half
@@ -1384,6 +1384,32 @@ function resolveMatchLogo(eventId, teamName, existing, side) {
   }
   return null;
 }
+function validateMatchEventPlayer(entry, team, description) {
+  const rawPlayerId = entry?.player_id;
+  if (rawPlayerId !== undefined && rawPlayerId !== null && rawPlayerId !== '') {
+    const playerId = Number(rawPlayerId);
+    if (!Number.isInteger(playerId) || playerId < 1) {
+      return { error: `Pilih pemain ${description} yang valid.` };
+    }
+    if (!team) return { error: `Pemain ${description} harus berasal dari peserta event yang dipilih.` };
+    const player = db.prepare(`SELECT p.id,p.player_name,p.jersey_number FROM team_roster_players p
+      JOIN team_roster_submissions s ON s.id=p.submission_id
+      WHERE p.id=? AND s.event_team_id=? AND s.status='approved'
+        AND s.id=(SELECT MAX(latest.id) FROM team_roster_submissions latest
+          WHERE latest.event_team_id=s.event_team_id AND latest.status='approved')`)
+      .get(playerId, team.id);
+    return player
+      ? { player }
+      : { error: `Pemain ${description} harus berasal dari roster terbaru tim tersebut.` };
+  }
+  const playerName = cleanText(entry?.player_name, 100);
+  const rawNumber = entry?.jersey_number;
+  const jerseyNumber = rawNumber === '' || rawNumber == null ? 0 : Number(rawNumber);
+  if (!playerName || !Number.isInteger(jerseyNumber) || jerseyNumber < 0 || jerseyNumber > 9999) {
+    return { error: `Masukkan nama dan nomor punggung yang valid untuk ${description}.` };
+  }
+  return { player: { id: null, player_name: playerName, jersey_number: jerseyNumber } };
+}
 function validateMatchScorers(raw, eventId, eventCategory, home, away, homeScore, awayScore, status) {
   if (raw === undefined) return { scorers: null };
   if (!raw || !Array.isArray(raw.home) || !Array.isArray(raw.away)) {
@@ -1402,25 +1428,19 @@ function validateMatchScorers(raw, eventId, eventCategory, home, away, homeScore
       WHERE event_team_id=? AND status='approved' LIMIT 1`).get(team.id));
     let totalGoals = 0;
     for (const entry of entries) {
-      const playerId = Number(entry?.player_id);
       const goals = Number(entry?.goals);
       const minute = entry?.minute === '' || entry?.minute == null ? null : Number(entry.minute);
       const half = entry?.half === 'second' ? 'second' : entry?.half === 'first' || entry?.half == null ? 'first' : null;
-      if (!Number.isInteger(playerId) || playerId < 1 || !Number.isInteger(goals) || goals < 1 || goals > 99) {
+      if (!Number.isInteger(goals) || goals < 1 || goals > 99) {
         return { error: `Pilih pemain dan jumlah gol yang valid untuk tim ${side === 'home' ? 'home' : 'away'}.` };
       }
       if (!half) return { error: 'Pilih babak pertama atau babak kedua untuk setiap gol.' };
       if (minute !== null && (!Number.isInteger(minute) || minute < 0 || minute > 999)) {
         return { error: 'Menit gol harus berupa angka antara 0 dan 999.' };
       }
-      if (!team) return { error: 'Pencetak gol harus berasal dari peserta event yang dipilih.' };
-      const player = db.prepare(`SELECT p.id,p.player_name,p.jersey_number FROM team_roster_players p
-        JOIN team_roster_submissions s ON s.id=p.submission_id
-        WHERE p.id=? AND s.event_team_id=? AND s.status='approved'
-          AND s.id=(SELECT MAX(latest.id) FROM team_roster_submissions latest
-            WHERE latest.event_team_id=s.event_team_id AND latest.status='approved')`)
-        .get(playerId, team.id);
-      if (!player) return { error: 'Pemain pencetak gol harus berasal dari roster terbaru tim tersebut.' };
+      const validatedPlayer = validateMatchEventPlayer(entry, team, 'pencetak gol');
+      if (validatedPlayer.error) return validatedPlayer;
+      const player = validatedPlayer.player;
       scorers.push({ side, ...player, goals, minute, half });
       totalGoals += goals;
     }
@@ -1465,26 +1485,20 @@ function validateMatchCards(raw, eventId, eventCategory, home, away, status) {
       AND LOWER(TRIM(team_name))=LOWER(TRIM(?))
       AND (event_category=? OR event_category='')`)
       .get(eventId, teamName, eventCategory);
-    if (entries.length && !team) return { error: 'Pemain penerima kartu harus berasal dari peserta event yang dipilih.' };
     for (const entry of entries) {
-      const playerId = Number(entry?.player_id);
       const cardType = entry?.type;
       const minute = entry?.minute === '' || entry?.minute == null ? null : Number(entry.minute);
       const half = entry?.half === 'second' ? 'second' : entry?.half === 'first' || entry?.half == null ? 'first' : null;
-      if (!Number.isInteger(playerId) || playerId < 1 || !['yellow', 'red'].includes(cardType)) {
+      if (!['yellow', 'red'].includes(cardType)) {
         return { error: 'Pilih pemain dan jenis kartu yang valid.' };
       }
       if (!half) return { error: 'Pilih babak pertama atau babak kedua untuk setiap kartu.' };
       if (minute !== null && (!Number.isInteger(minute) || minute < 0 || minute > 999)) {
         return { error: 'Menit kartu harus berupa angka antara 0 dan 999.' };
       }
-      const player = db.prepare(`SELECT p.id,p.player_name,p.jersey_number FROM team_roster_players p
-        JOIN team_roster_submissions s ON s.id=p.submission_id
-        WHERE p.id=? AND s.event_team_id=? AND s.status='approved'
-          AND s.id=(SELECT MAX(latest.id) FROM team_roster_submissions latest
-            WHERE latest.event_team_id=s.event_team_id AND latest.status='approved')`)
-        .get(playerId, team.id);
-      if (!player) return { error: 'Pemain penerima kartu harus berasal dari roster terbaru tim tersebut.' };
+      const validatedPlayer = validateMatchEventPlayer(entry, team, 'penerima kartu');
+      if (validatedPlayer.error) return validatedPlayer;
+      const player = validatedPlayer.player;
       cards.push({ side, ...player, card_type: cardType, minute, half });
     }
   }
@@ -1551,7 +1565,7 @@ app.get('/api/public/events/:id', (req, res) => {
     )
   ]));
   const leaderboard = Object.fromEntries(parseCategories(event.categories).map(category => {
-    const rows = db.prepare(`SELECT ms.player_name AS name,ms.jersey_number AS number,et.team_name AS team,
+    const rows = db.prepare(`SELECT ms.player_name AS name,NULLIF(ms.jersey_number,0) AS number,et.team_name AS team,
       et.logo_name AS team_logo,p.photo_name AS photo,SUM(ms.goals) AS goals
       FROM match_scorers ms
       JOIN matches m ON m.id=ms.match_id
@@ -5136,6 +5150,93 @@ app.delete('/api/admin/matches/:id/logos/:side', requireAdmin, async (req, res, 
     return next(error);
   }
   res.json({ ok: true });
+});
+
+app.get('/api/admin/matches/cards/export', requireAdmin, async (req, res, next) => {
+  try {
+    const matches = db.prepare(`SELECT m.id,m.match_date,m.match_time,m.home_team,m.away_team,
+      m.home_score,m.away_score,m.event_category,m.round_name,e.title AS event_title
+      FROM matches m LEFT JOIN events e ON e.id=m.event_id
+      ORDER BY m.match_date,m.match_time,m.id`).all();
+    const scorers = db.prepare(`SELECT match_id,team_side,player_name,jersey_number,goals,minute,half
+      FROM match_scorers ORDER BY match_id,id`).all();
+    const cards = db.prepare(`SELECT match_id,team_side,player_name,jersey_number,card_type,minute,half
+      FROM match_cards ORDER BY match_id,id`).all();
+    const scorersByMatch = new Map();
+    const cardsByMatch = new Map();
+    for (const scorer of scorers) {
+      if (!scorersByMatch.has(scorer.match_id)) scorersByMatch.set(scorer.match_id, []);
+      scorersByMatch.get(scorer.match_id).push(scorer);
+    }
+    for (const card of cards) {
+      if (!cardsByMatch.has(card.match_id)) cardsByMatch.set(card.match_id, []);
+      cardsByMatch.get(card.match_id).push(card);
+    }
+    const workbook = new ExcelJS.Workbook();
+    const matchesByDate = new Map();
+    for (const match of matches) {
+      const date = String(match.match_date || '');
+      const dateKey = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : 'Tanpa tanggal';
+      if (!matchesByDate.has(dateKey)) matchesByDate.set(dateKey, []);
+      matchesByDate.get(dateKey).push(match);
+    }
+    const headers = [
+      'Tanggal', 'Event', 'Kategori', 'Babak', 'Pertandingan', 'Skor',
+      'Jenis Catatan', 'Tim', 'Pemain', 'Nomor Punggung', 'Jumlah Gol',
+      'Kartu', 'Menit', 'Paruh'
+    ];
+    for (const [date, dateMatches] of matchesByDate) {
+      const sheet = workbook.addWorksheet(date);
+      sheet.addRow(headers);
+      for (const match of dateMatches) {
+        const base = [
+          date === 'Tanpa tanggal' ? '' : date, match.event_title || '', match.event_category || '', match.round_name || '',
+          `${match.home_team} vs ${match.away_team}`,
+          match.home_score == null || match.away_score == null ? '' : `${match.home_score} : ${match.away_score}`
+        ];
+        const records = [
+          ...(scorersByMatch.get(match.id) || []).map(scorer => ({
+            kind: 'Gol', side: scorer.team_side, name: scorer.player_name,
+            number: scorer.jersey_number || '', goals: scorer.goals, card: '',
+            minute: scorer.minute ?? '', half: scorer.half === 'second' ? 'Kedua' : 'Pertama'
+          })),
+          ...(cardsByMatch.get(match.id) || []).map(card => ({
+            kind: 'Kartu', side: card.team_side, name: card.player_name,
+            number: card.jersey_number || '', goals: '', card: card.card_type === 'red' ? 'Merah' : 'Kuning',
+            minute: card.minute ?? '', half: card.half === 'second' ? 'Kedua' : 'Pertama'
+          }))
+        ];
+        if (!records.length) {
+          sheet.addRow([...base, 'Tidak ada catatan', '', '', '', '', '', '', '']);
+          continue;
+        }
+        for (const record of records) {
+          const team = record.side === 'home' ? match.home_team : match.away_team;
+          sheet.addRow([...base, record.kind, team, record.name, record.number, record.goals,
+            record.card, record.minute, record.half]);
+        }
+      }
+      sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF80652E' } };
+      sheet.views = [{ state: 'frozen', ySplit: 1 }];
+      sheet.autoFilter = { from: 'A1', to: `N${sheet.rowCount}` };
+      [15, 26, 20, 20, 38, 12, 18, 26, 28, 17, 15, 12, 12, 14]
+        .forEach((width, index) => { sheet.getColumn(index + 1).width = width; });
+    }
+    if (!matchesByDate.size) {
+      const sheet = workbook.addWorksheet('Tidak ada data');
+      sheet.addRow(headers);
+    }
+    const buffer = await workbook.xlsx.writeBuffer();
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': 'attachment; filename="catatan-gol-dan-kartu.xlsx"',
+      'Cache-Control': 'private, no-store'
+    });
+    res.send(Buffer.from(buffer));
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.post('/api/admin/matches', requireAdmin, (req, res) => {

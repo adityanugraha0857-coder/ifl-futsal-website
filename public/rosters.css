@@ -146,7 +146,7 @@
 .registration-roster-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .registration-roster-fields .form-field input[type=file]{font-size:10px}
 .admin-scorer-list{display:grid;gap:7px;margin-bottom:8px}
-.admin-scorer-row{display:grid;grid-template-columns:minmax(0,1fr) 90px auto;gap:7px}
+.admin-scorer-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(150px,1fr) 75px 80px auto;gap:7px}
 .admin-scorer-row select,.admin-scorer-row input{min-width:0;background:#0a0a08;color:var(--white);border:1px solid #39352a;padding:8px}
 .admin-scorer-row input{width:100%}
 .registration-roster-review{margin-top:8px;font-size:9px}
