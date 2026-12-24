@@ -1686,7 +1686,8 @@ app.get('/api/public/events/:id', (req, res) => {
       LEFT JOIN team_roster_players p ON p.id=ms.player_id
       LEFT JOIN event_teams et ON et.id=CASE ms.team_side
         WHEN 'home' THEN m.home_event_team_id ELSE m.away_event_team_id END
-      WHERE m.event_id=? AND m.event_category=? AND m.status='Selesai' AND m.phase='knockout'
+      WHERE m.event_id=? AND m.event_category=? AND m.status='Selesai'
+        AND m.phase IN ('group','league','knockout')
       GROUP BY ms.player_name,ms.jersey_number,et.team_name,et.logo_name,p.photo_name
       ORDER BY goals DESC,name COLLATE NOCASE,team COLLATE NOCASE`).all(id, category);
     return [category, rows.map(row => ({ ...row, event_category: category }))];
@@ -5374,13 +5375,13 @@ app.post('/api/admin/matches', requireAdmin, (req, res) => {
       (awayScore !== null && (!Number.isInteger(awayScore) || awayScore < 0 || awayScore > 99))) return apiError(res, 'Skor harus berupa angka 0–99.');
   if ((homePenaltyScore !== null && (!Number.isInteger(homePenaltyScore) || homePenaltyScore < 0 || homePenaltyScore > 99)) ||
       (awayPenaltyScore !== null && (!Number.isInteger(awayPenaltyScore) || awayPenaltyScore < 0 || awayPenaltyScore > 99))) return apiError(res, 'Skor adu penalti harus berupa angka 0–99.');
-  if (!['other', 'group', 'knockout'].includes(phase)) return apiError(res, 'Fase pertandingan tidak valid.');
+  if (!['other', 'group', 'league', 'knockout'].includes(phase)) return apiError(res, 'Fase pertandingan tidak valid.');
   const eventId = b.event_id ? Number(b.event_id) : null;
   if (eventId && (!Number.isInteger(eventId) || !db.prepare('SELECT id FROM events WHERE id=?').get(eventId))) return apiError(res, 'Event yang dipilih tidak ditemukan.');
   const eventCategory = validEventCategory(eventId, b.event_category);
   if (eventCategory === null) return apiError(res, 'Kategori pertandingan tidak sesuai dengan kategori event yang dipilih.');
-  if (phase === 'group' && (!eventId || !eventCategory)) {
-    return apiError(res, 'Fase grup memerlukan event dan kategori.');
+  if (['group', 'league'].includes(phase) && (!eventId || !eventCategory)) {
+    return apiError(res, 'Fase grup atau liga memerlukan event dan kategori.');
   }
   const teamData = resolveMatchEventTeams(eventId, eventCategory, { home, away }, {
     home: b.home_event_team_id,
@@ -5455,11 +5456,11 @@ app.put('/api/admin/matches/:id', requireAdmin, (req, res) => {
       (awayScore !== null && (!Number.isInteger(awayScore) || awayScore < 0 || awayScore > 99))) return apiError(res, 'Skor harus berupa angka 0–99.');
   if ((homePenaltyScore !== null && (!Number.isInteger(homePenaltyScore) || homePenaltyScore < 0 || homePenaltyScore > 99)) ||
       (awayPenaltyScore !== null && (!Number.isInteger(awayPenaltyScore) || awayPenaltyScore < 0 || awayPenaltyScore > 99))) return apiError(res, 'Skor adu penalti harus berupa angka 0–99.');
-  if (!generated && !['other', 'group', 'knockout'].includes(phase)) return apiError(res, 'Fase pertandingan tidak valid.');
+  if (!generated && !['other', 'group', 'league', 'knockout'].includes(phase)) return apiError(res, 'Fase pertandingan tidak valid.');
   if (eventId && (!Number.isInteger(eventId) || !db.prepare('SELECT id FROM events WHERE id=?').get(eventId))) return apiError(res, 'Event yang dipilih tidak ditemukan.');
   if (eventCategory === null) return apiError(res, 'Kategori pertandingan tidak sesuai dengan kategori event yang dipilih.');
-  if (phase === 'group' && (!eventId || !eventCategory)) {
-    return apiError(res, 'Fase grup memerlukan event dan kategori.');
+  if (['group', 'league'].includes(phase) && (!eventId || !eventCategory)) {
+    return apiError(res, 'Fase grup atau liga memerlukan event dan kategori.');
   }
   const teamData = generated
     ? resolveMatchEventTeams(eventId, eventCategory, { home, away }, {

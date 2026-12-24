@@ -825,10 +825,29 @@ test('stores group results, creates a bracket, and advances winners automaticall
         }
       })
     });
+    const leagueScorerMatch = await request('/api/admin/matches', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'Open',
+        match_date: '2026-10-31',
+        home_team: 'Tim Foto Diperbarui',
+        away_team: 'Tim Lawan Liga',
+        home_score: 1,
+        away_score: 0,
+        status: 'Selesai',
+        phase: 'league',
+        scorers: {
+          home: [{ player_id: editedTeam.players[0].id, goals: 1 }],
+          away: []
+        }
+      })
+    });
     const updatedLeaderboard = await request(`/api/public/events/${rosterEvent.id}`);
-    assert.deepEqual(updatedLeaderboard.leaderboard.Open.map(row => [row.name, row.goals]), [['Pemain Setelah Edit', 1]]);
+    assert.deepEqual(updatedLeaderboard.leaderboard.Open.map(row => [row.name, row.goals]), [['Pemain Setelah Edit', 4]]);
     assert.equal(updatedLeaderboard.leaderboard.Open[0].photo, editedTeam.players[0].photo);
     assert.equal(updatedLeaderboard.matches.find(match => match.id === nextScorerMatch.id).scorers.home[0].name, 'Pemain Setelah Edit');
+    assert.equal(updatedLeaderboard.matches.find(match => match.id === leagueScorerMatch.id).phase, 'league');
     const manualMatch = await request('/api/admin/matches', {
       method: 'POST',
       body: JSON.stringify({
