@@ -43,7 +43,7 @@ Database SQLite dibuat otomatis pada folder `data/` saat server dijalankan. Data
 - Membuka jadwal dan hasil khusus event dari tombol **DETAIL PERTANDINGAN**. Setiap jadwal/hasil dapat dibuka untuk melihat pencetak gol dan kartu tanpa menampilkan pencetak gol di daftar pertandingan.
 - Membuat beberapa kategori/divisi untuk satu event, menetapkan kategori pada tiap pertandingan, dan menampilkan fixture per kategori pada halaman event tersendiri.
 - Mengisi atau mengosongkan skor; skor yang diisi akan tampil pada bagian hasil.
-- Mencatat pencetak gol pertandingan selesai dari roster pemain tim dan menampilkan leaderboard top scorer per event/kategori.
+- Mencatat pencetak gol pertandingan selesai dari roster pemain tim dan menampilkan leaderboard top scorer per event/kategori khusus babak gugur.
 - Mencatat kartu kuning dan merah dari roster pemain pada pertandingan selesai.
 - Mengisi babak dan menit setiap gol/kartu serta memilih Man of the Match dari roster kedua tim; detail pertandingan memisahkan kejadian Babak 1 dan Babak 2, dan pemain dapat dicatat mencetak gol lebih dari sekali.
 - Mengatur fase pertandingan (grup, gugur, atau lainnya), skor, dan adu penalti.
@@ -67,7 +67,7 @@ Logo tim dapat ditambahkan atau diganti melalui form tambah/edit pertandingan. S
 ### Peserta, roster, dan leaderboard
 1. Tambahkan kategori/divisi pada event.
 2. Saat membuat pertandingan, pilih tim untuk memasang logonya. Setelah mengisi skor akhir, catat pencetak gol, jumlah gol, babak dan menit setiap kejadian, kartu, serta Man of the Match. Pemain yang sama dapat dicatat beberapa kali untuk gol yang berbeda. Total gol yang dicatat harus sama dengan skor akhir.
-3. Halaman event menampilkan pencetak gol terbanyak berdasarkan hasil pertandingan selesai, dengan filter kategori.
+3. Halaman event menampilkan pencetak gol terbanyak dari hasil pertandingan babak gugur yang selesai, tanpa menjumlahkan gol fase grup atau liga, dengan filter kategori.
 
 Foto tim, pemain, dan ofisial menerima PNG, JPG, atau WEBP maksimal 1 MB per file dan disimpan pada folder `team-logos/` dalam `DATA_DIR`. Pastikan hosting memakai penyimpanan persisten.
 

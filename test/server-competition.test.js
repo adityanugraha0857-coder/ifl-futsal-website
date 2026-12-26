@@ -796,6 +796,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
       })
     });
     const rosterLeaderboard = await request(`/api/public/events/${rosterEvent.id}`);
+    assert.deepEqual(rosterLeaderboard.leaderboard.Open, []);
     const editedTeam = rosterLeaderboard.participants[0];
     const preservedMatch = rosterLeaderboard.matches.find(match => match.id === scorerMatch.id);
     assert.equal(editedTeam.name, 'Tim Foto Diperbarui');
@@ -844,7 +845,7 @@ test('stores group results, creates a bracket, and advances winners automaticall
       })
     });
     const updatedLeaderboard = await request(`/api/public/events/${rosterEvent.id}`);
-    assert.deepEqual(updatedLeaderboard.leaderboard.Open.map(row => [row.name, row.goals]), [['Pemain Setelah Edit', 4]]);
+    assert.deepEqual(updatedLeaderboard.leaderboard.Open.map(row => [row.name, row.goals]), [['Pemain Setelah Edit', 1]]);
     assert.equal(updatedLeaderboard.leaderboard.Open[0].photo, editedTeam.players[0].photo);
     assert.equal(updatedLeaderboard.matches.find(match => match.id === nextScorerMatch.id).scorers.home[0].name, 'Pemain Setelah Edit');
     assert.equal(updatedLeaderboard.matches.find(match => match.id === leagueScorerMatch.id).phase, 'league');
