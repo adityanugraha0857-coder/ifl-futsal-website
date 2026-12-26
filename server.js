@@ -1797,7 +1797,7 @@ app.get('/api/public/events/:id', (req, res) => {
       LEFT JOIN event_teams et ON et.id=CASE ms.team_side
         WHEN 'home' THEN m.home_event_team_id ELSE m.away_event_team_id END
       WHERE m.event_id=? AND m.event_category=? AND m.status='Selesai'
-        AND m.phase='knockout'
+        AND m.phase IN ('league','knockout')
       GROUP BY ms.player_name,ms.jersey_number,et.team_name,et.logo_name,p.photo_name
       ORDER BY goals DESC,name COLLATE NOCASE,team COLLATE NOCASE`).all(id, category);
     return [category, rows.map(row => ({ ...row, event_category: category }))];
