@@ -474,6 +474,11 @@
         Number(player.team_account_id)===Number(selected.team_account_id)&&!currentTeamPlayerIds.has(Number(player.id))
       );
       const staffRoster=roster.staff||[];
+      const currentTeamStaffIds=new Set(staffRoster.map(member=>Number(member.team_account_staff_id)).filter(id=>id>0));
+      const availableTeamStaff=selected.team_account_id==null?[]:(state.teams||[])
+        .find(team=>Number(team.id)===Number(selected.team_account_id))?.staff?.filter(member=>
+          !currentTeamStaffIds.has(Number(member.id))
+        )||[];
       const players=playerRoster.map(player=>`
         <div class="approved-roster-row" data-approved-player-row>
           <input type="hidden" data-member-id value="${Number(player.id)}">
@@ -491,11 +496,17 @@
       const staff=staffRoster.map(member=>`
         <div class="approved-roster-row staff" data-approved-staff-row>
           <input type="hidden" data-member-id value="${Number(member.id)}">
+          <input type="hidden" data-team-account-staff-id value="${Number(member.team_account_staff_id)||''}">
           <input data-member-name value="${escapeHtml(member.name)}" maxlength="100" aria-label="Nama staf">
           <select data-member-role aria-label="Peran staf"><option${member.role==='Pelatih'?' selected':''}>Pelatih</option><option${member.role==='Ofisial'?' selected':''}>Ofisial</option></select>
           <input data-member-position value="${escapeHtml(member.position||'')}" maxlength="60" aria-label="Jabatan staf" placeholder="Jabatan">
           <button type="button" class="mini-btn delete" data-remove-approved-member aria-label="Hapus staf">Hapus</button>
         </div>`).join('');
+      const staffChoices=availableTeamStaff.length?availableTeamStaff.map(member=>`
+        <label class="approved-player-choice">
+          <input type="checkbox" data-approved-staff-choice value="${Number(member.id)}">
+          <span><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(member.role)} · ${escapeHtml(member.position||'Jabatan belum diisi')}</small></span>
+        </label>`).join(''):'<p class="team-registration-empty" data-approved-staff-empty>Tidak ada staf lain dari profil tim ini.</p>';
       const logo=selected.logo_name
         ? `<img src="/team-logos/${encodeURIComponent(selected.logo_name)}" alt="Logo ${escapeHtml(selected.team_name)}">`
         : `<span>${escapeHtml(selected.team_name.slice(0,1).toUpperCase())}</span>`;
@@ -527,6 +538,15 @@
             <h4>PELATIH &amp; OFISIAL <span>${staffRoster.length}</span></h4>
             <div data-approved-staff>${staff||'<p class="team-registration-empty">Belum ada staf.</p>'}</div>
             <button type="button" class="mini-btn" data-add-approved-staff>+ TAMBAH STAF</button>
+            <div class="approved-player-picker" data-approved-staff-picker hidden>
+              <p>Pilih staf dari profil tim. Staf yang sudah ada di roster ini tidak ditampilkan.</p>
+              <div class="approved-player-picker-list" data-approved-staff-picker-list>${staffChoices}</div>
+              <div class="approved-player-picker-actions">
+                <button type="button" class="mini-btn" data-add-selected-approved-staff${availableTeamStaff.length?' disabled':''}>TAMBAHKAN YANG DIPILIH</button>
+                <button type="button" class="mini-btn" data-add-manual-approved-staff>TAMBAH MANUAL</button>
+                <button type="button" class="mini-btn" data-close-approved-staff-picker>TUTUP</button>
+              </div>
+            </div>
           </section>
           <div class="approved-team-actions">
             <button class="mini-btn" type="submit">SIMPAN PERUBAHAN</button>
@@ -1760,6 +1780,50 @@
       return;
     }
     if(event.target.closest('[data-add-approved-staff]')){
+      const picker=card.querySelector('[data-approved-staff-picker]');
+      picker.hidden=!picker.hidden;
+      return;
+    }
+    if(event.target.closest('[data-add-selected-approved-staff]')){
+      const list=card.querySelector('[data-approved-staff]');
+      const picker=card.querySelector('[data-approved-staff-picker]');
+      const choices=[...picker.querySelectorAll('[data-approved-staff-choice]:checked')];
+      if(!choices.length)return;
+      if(list.querySelectorAll('[data-approved-staff-row]').length+choices.length>10){
+        msg('#approvedTeamRegistrationMessage','Maksimal 10 staf dalam satu tim.',true);return;
+      }
+      const selectedStaff=choices.map(choice=>{
+        const team=(state.teams||[]).find(item=>Number(item.id)===Number(registration?.team_account_id));
+        return team?.staff?.find(member=>Number(member.id)===Number(choice.value));
+      });
+      if(selectedStaff.some(member=>!member)){
+        msg('#approvedTeamRegistrationMessage','Staf terpilih tidak ditemukan. Muat ulang data tim dan coba lagi.',true);
+        return;
+      }
+      if(!list.querySelector('[data-approved-staff-row]'))list.replaceChildren();
+      for(const [index,member] of selectedStaff.entries()){
+        const choice=choices[index];
+        list.insertAdjacentHTML('beforeend',`<div class="approved-roster-row staff" data-approved-staff-row>
+          <input type="hidden" data-member-id value="">
+          <input type="hidden" data-team-account-staff-id value="${Number(member.id)}">
+          <input data-member-name required maxlength="100" aria-label="Nama staf" value="${escapeHtml(member.name)}">
+          <select data-member-role aria-label="Peran staf"><option${member.role==='Pelatih'?' selected':''}>Pelatih</option><option${member.role==='Ofisial'?' selected':''}>Ofisial</option></select>
+          <input data-member-position required maxlength="60" aria-label="Jabatan staf" value="${escapeHtml(member.position||'')}">
+          <button type="button" class="mini-btn delete" data-remove-approved-member>Hapus</button>
+        </div>`);
+        choice.closest('label')?.remove();
+      }
+      picker.querySelector('[data-add-selected-approved-staff]').disabled=true;
+      if(!picker.querySelector('[data-approved-staff-choice]')){
+        picker.querySelector('[data-approved-staff-picker-list]').innerHTML=
+          '<p class="team-registration-empty" data-approved-staff-empty>Tidak ada staf lain dari profil tim ini.</p>';
+      }
+      list.closest('.approved-roster-editor')?.querySelector('h4 span')?.replaceChildren(
+        document.createTextNode(String(list.querySelectorAll('[data-approved-staff-row]').length))
+      );
+      return;
+    }
+    if(event.target.closest('[data-add-manual-approved-staff]')){
       const list=card.querySelector('[data-approved-staff]');
       if(list.querySelectorAll('[data-approved-staff-row]').length>=10){
         msg('#approvedTeamRegistrationMessage','Maksimal 10 staf dalam satu tim.',true);return;
@@ -1767,6 +1831,7 @@
       if(!list.querySelector('[data-approved-staff-row]'))list.replaceChildren();
       list.insertAdjacentHTML('beforeend',`<div class="approved-roster-row staff" data-approved-staff-row>
         <input type="hidden" data-member-id value="">
+        <input type="hidden" data-team-account-staff-id value="">
         <input data-member-name required maxlength="100" aria-label="Nama staf baru" placeholder="Nama staf">
         <select data-member-role aria-label="Peran staf"><option>Pelatih</option><option>Ofisial</option></select>
         <input data-member-position required maxlength="60" aria-label="Jabatan staf" placeholder="Jabatan">
@@ -1775,6 +1840,10 @@
       list.closest('.approved-roster-editor')?.querySelector('h4 span')?.replaceChildren(
         document.createTextNode(String(list.querySelectorAll('[data-approved-staff-row]').length))
       );
+      return;
+    }
+    if(event.target.closest('[data-close-approved-staff-picker]')){
+      card.querySelector('[data-approved-staff-picker]').hidden=true;
       return;
     }
     const deleteButton=event.target.closest('[data-delete-approved-team]');
@@ -1803,6 +1872,7 @@
         number:row.querySelector('[data-member-number]').value,
         position:row.querySelector('[data-member-position]').value
       }:{
+        team_account_staff_id:row.querySelector('[data-team-account-staff-id]')?.value||undefined,
         role:row.querySelector('[data-member-role]').value,
         position:row.querySelector('[data-member-position]').value
       })
@@ -1827,10 +1897,15 @@
     }
   });
   $('#approvedTeamDetailContent').addEventListener('change',event=>{
-    if(!event.target.matches('[data-approved-player-choice]'))return;
-    const picker=event.target.closest('[data-approved-player-picker]');
-    const addButton=picker?.querySelector('[data-add-selected-approved-players]');
-    if(addButton)addButton.disabled=!picker.querySelector('[data-approved-player-choice]:checked');
+    if(event.target.matches('[data-approved-player-choice]')){
+      const picker=event.target.closest('[data-approved-player-picker]');
+      const addButton=picker?.querySelector('[data-add-selected-approved-players]');
+      if(addButton)addButton.disabled=!picker.querySelector('[data-approved-player-choice]:checked');
+    } else if(event.target.matches('[data-approved-staff-choice]')){
+      const picker=event.target.closest('[data-approved-staff-picker]');
+      const addButton=picker?.querySelector('[data-add-selected-approved-staff]');
+      if(addButton)addButton.disabled=!picker.querySelector('[data-approved-staff-choice]:checked');
+    }
   });
   $('#matchesTable').addEventListener('click',async e=>{
     const edit=e.target.closest('[data-edit-match]'), del=e.target.closest('[data-delete-match]');

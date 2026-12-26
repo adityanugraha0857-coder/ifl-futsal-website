@@ -1421,7 +1421,7 @@ function getPublicParticipants(eventId, includeStaffIds = false) {
   const players = db.prepare(`SELECT submission_id,id,team_account_player_id,player_name,jersey_number,position,
     birth_info,birth_place,birth_date,photo_name
     FROM team_roster_players ORDER BY sort_order,id`).all();
-  const staffIdColumn = includeStaffIds ? 'id,' : '';
+  const staffIdColumn = includeStaffIds ? 'id,team_account_staff_id,' : '';
   const staff = db.prepare(`SELECT submission_id,${staffIdColumn}staff_name,role,position,photo_name
     FROM team_roster_staff ORDER BY sort_order,id`).all();
   const playersBySubmission = new Map();
@@ -1439,6 +1439,7 @@ function getPublicParticipants(eventId, includeStaffIds = false) {
     if (!staffBySubmission.has(official.submission_id)) staffBySubmission.set(official.submission_id, []);
     staffBySubmission.get(official.submission_id).push({
       ...(includeStaffIds ? { id: official.id } : {}),
+      ...(includeStaffIds ? { team_account_staff_id: official.team_account_staff_id } : {}),
       name: official.staff_name, role: official.role,
       position: official.position, photo: official.photo_name
     });
@@ -4646,21 +4647,34 @@ function updateApprovedEventTeamRoster(team, body, res) {
     });
   }
   const retainedStaffIds = new Set();
+  const teamAccountStaff = new Map((team.team_account_id == null ? [] : db.prepare(`SELECT id,staff_name,role,position,photo_name
+    FROM team_account_staff WHERE team_account_id=?`).all(team.team_account_id))
+    .map(member => [Number(member.id), member]));
   const editedStaff = [];
   for (const [index, member] of staff.entries()) {
     const rawId = member?.id;
     const staffId = rawId === undefined || rawId === null || rawId === '' ? null : Number(rawId);
     const current = staffId === null ? null : staffById.get(staffId);
+    const rawTeamAccountStaffId = member?.team_account_staff_id === undefined
+      ? current?.team_account_staff_id
+      : member.team_account_staff_id;
+    const teamAccountStaffId = rawTeamAccountStaffId === undefined ||
+      rawTeamAccountStaffId === null || rawTeamAccountStaffId === ''
+      ? null
+      : Number(rawTeamAccountStaffId);
+    const teamAccountMember = teamAccountStaffId === null ? null : teamAccountStaff.get(teamAccountStaffId);
     const name = capitalizeWords(member?.name, 100);
     const position = capitalizeWords(member?.position, 60);
     const roleValue = cleanText(member?.role, 20).toLocaleLowerCase('id-ID');
     const role = roleValue === 'pelatih' ? 'Pelatih' : roleValue === 'ofisial' ? 'Ofisial' : '';
     if (!name || !position || !role || (staffId !== null && !current) ||
-        (staffId !== null && retainedStaffIds.has(staffId))) {
+        (staffId !== null && retainedStaffIds.has(staffId)) ||
+        (teamAccountStaffId !== null && (!Number.isInteger(teamAccountStaffId) ||
+          teamAccountStaffId < 1 || !teamAccountMember))) {
       return apiError(res, `Data staf ke-${index + 1} belum lengkap atau tidak valid.`);
     }
     if (staffId !== null) retainedStaffIds.add(staffId);
-    editedStaff.push({ id: staffId, current, name, role, position });
+    editedStaff.push({ id: staffId, current, team_account_staff_id: teamAccountStaffId, teamAccountMember, name, role, position });
   }
   let submissionId = submission?.id || null;
   let unresolvedMatchCount = 0;
@@ -4718,13 +4732,15 @@ function updateApprovedEventTeamRoster(team, body, res) {
       }
     });
     const updateStaff = db.prepare(`UPDATE team_roster_staff
-      SET staff_name=?,role=?,position=?,sort_order=? WHERE id=? AND submission_id=?`);
+      SET staff_name=?,role=?,position=?,sort_order=?,team_account_staff_id=?,photo_name=? WHERE id=? AND submission_id=?`);
     const insertStaff = db.prepare(`INSERT INTO team_roster_staff(
-      submission_id,staff_name,role,position,sort_order
-    ) VALUES(?,?,?,?,?)`);
+      submission_id,team_account_staff_id,staff_name,role,position,sort_order,photo_name
+    ) VALUES(?,?,?,?,?,?,?)`);
     editedStaff.forEach((member, index) => {
-      if (member.current) updateStaff.run(member.name, member.role, member.position, index, member.id, submissionId);
-      else insertStaff.run(submissionId, member.name, member.role, member.position, index);
+      if (member.current) updateStaff.run(member.name, member.role, member.position, index, member.team_account_staff_id,
+        member.teamAccountMember?.photo_name || member.current.photo_name || null, member.id, submissionId);
+      else insertStaff.run(submissionId, member.team_account_staff_id, member.name, member.role, member.position, index,
+        member.teamAccountMember?.photo_name || null);
     });
   })();
   syncIflPassMembers();
