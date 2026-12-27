@@ -900,16 +900,29 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.equal(manualLeaderboard.matches.find(match => match.id === manualFollowupMatch.id).scorers.home[0].name, 'Pemain Gol Manual');
     const testDb = new Database(path.join(dataDir, 'ifl-events.sqlite'));
     const manualMatchTeam = testDb.prepare('SELECT home_event_team_id,home_logo FROM matches WHERE id=?').get(manualMatch.id);
+    const manualFollowupTeam = testDb.prepare('SELECT home_event_team_id,home_logo FROM matches WHERE id=?').get(manualFollowupMatch.id);
     try {
       assert.ok(manualMatchTeam.home_event_team_id);
-      testDb.prepare('UPDATE matches SET home_event_team_id=NULL WHERE id=?').run(manualMatch.id);
+      assert.ok(manualFollowupTeam.home_event_team_id);
+      testDb.prepare('UPDATE matches SET home_event_team_id=NULL,home_logo=? WHERE id=?').run('a-logo.webp', manualMatch.id);
+      testDb.prepare('UPDATE matches SET home_event_team_id=NULL,home_logo=? WHERE id=?').run('z-logo.webp', manualFollowupMatch.id);
       const leaderboardWithoutTeamLink = await request(`/api/public/events/${rosterEvent.id}`);
-      const fallbackScorerRow = leaderboardWithoutTeamLink.leaderboard.Open.find(row => row.name === 'Pemain Gol Manual');
+      const fallbackRows = leaderboardWithoutTeamLink.leaderboard.Open.filter(row => row.name === 'Pemain Gol Manual');
+      assert.equal(fallbackRows.length, 1);
+      const fallbackScorerRow = fallbackRows[0];
+      assert.equal(fallbackScorerRow.goals, 2);
       assert.equal(fallbackScorerRow.team, 'Tim Foto Diperbarui');
-      assert.equal(fallbackScorerRow.team_logo, manualMatchTeam.home_logo);
+      assert.equal(fallbackScorerRow.team_logo, 'z-logo.webp');
     } finally {
       if (manualMatchTeam) {
-        testDb.prepare('UPDATE matches SET home_event_team_id=? WHERE id=?').run(manualMatchTeam.home_event_team_id, manualMatch.id);
+        testDb.prepare('UPDATE matches SET home_event_team_id=?,home_logo=? WHERE id=?').run(
+          manualMatchTeam.home_event_team_id, manualMatchTeam.home_logo, manualMatch.id
+        );
+      }
+      if (manualFollowupTeam) {
+        testDb.prepare('UPDATE matches SET home_event_team_id=?,home_logo=? WHERE id=?').run(
+          manualFollowupTeam.home_event_team_id, manualFollowupTeam.home_logo, manualFollowupMatch.id
+        );
       }
       testDb.close();
     }
