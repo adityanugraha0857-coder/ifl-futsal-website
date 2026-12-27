@@ -93,6 +93,7 @@
 .match-scorers ul{list-style:none;padding:0;margin:5px 0 0;display:grid;gap:4px}
 .match-scorers li{display:flex;justify-content:space-between;gap:10px;color:#c5bdac;font-size:9px}
 .match-scorers li b{color:var(--gold);white-space:nowrap}
+.match-goal-own-goal{color:#e5b317;font-weight:800}
 .lineup-player{display:flex;align-items:center;gap:7px}
 .lineup-player img{width:30px;height:30px;flex:0 0 30px;border-radius:50%;object-fit:cover}
 .match-entry{display:grid;gap:6px}
@@ -147,9 +148,11 @@
 .registration-roster-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .registration-roster-fields .form-field input[type=file]{font-size:10px}
 .admin-scorer-list{display:grid;gap:7px;margin-bottom:8px}
-.admin-scorer-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(150px,1fr) 75px 80px auto;gap:7px}
-.admin-scorer-row select,.admin-scorer-row input{min-width:0;background:#0a0a08;color:var(--white);border:1px solid #39352a;padding:8px}
-.admin-scorer-row input{width:100%}
+.admin-scorer-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(150px,1fr) 75px 70px auto auto;gap:7px}
+.admin-scorer-row select,.admin-scorer-row input:not([type=checkbox]){min-width:0;background:#0a0a08;color:var(--white);border:1px solid #39352a;padding:8px}
+.admin-scorer-row input:not([type=checkbox]){width:100%}
+.admin-scorer-own-goal{display:flex;align-items:center;justify-content:center;gap:4px;padding:0 5px;color:#c5bdac;font-size:9px;font-weight:800}
+.admin-scorer-own-goal input{width:15px;height:15px;accent-color:var(--gold)}
 .registration-roster-review{margin-top:8px;font-size:9px}
 .registration-roster-review summary{margin-bottom:6px;color:var(--gold);cursor:pointer}
 .registration-roster-review ul{margin:4px 0 8px;padding-left:14px}

@@ -930,6 +930,39 @@ test('stores group results, creates a bracket, and advances winners automaticall
       }
       testDb.close();
     }
+    const ownGoalPayload = {
+      event_id: rosterEvent.id,
+      event_category: 'Open',
+      match_date: '2026-11-03',
+      home_team: 'Tim Foto Diperbarui',
+      away_team: 'Tim Lawan Own Goal',
+      home_score: 1,
+      away_score: 0,
+      status: 'Selesai',
+      phase: 'knockout',
+      scorers: {
+        home: [{ player_name: 'Pemain Gol Bunuh Diri', jersey_number: 5, goals: 1, own_goal: true }],
+        away: []
+      }
+    };
+    const invalidOwnGoalScore = await fetch(`${baseUrl}/api/admin/matches`, {
+      method: 'POST',
+      headers: { Cookie: cookie, Origin: baseUrl, 'Content-Type': 'application/json' },
+      body: JSON.stringify(ownGoalPayload)
+    });
+    assert.equal(invalidOwnGoalScore.status, 400);
+    ownGoalPayload.home_score = 0;
+    ownGoalPayload.away_score = 1;
+    const ownGoalMatch = await request('/api/admin/matches', {
+      method: 'POST',
+      body: JSON.stringify(ownGoalPayload)
+    });
+    const ownGoalEvent = await request(`/api/public/events/${rosterEvent.id}`);
+    const ownGoalMatchData = ownGoalEvent.matches.find(match => match.id === ownGoalMatch.id);
+    assert.equal(ownGoalMatchData.scorers.home[0].own_goal, true);
+    assert.equal(ownGoalMatchData.home_score, 0);
+    assert.equal(ownGoalMatchData.away_score, 1);
+    assert.equal(ownGoalEvent.leaderboard.Open.some(row => row.name === 'Pemain Gol Bunuh Diri'), false);
     const matchReportResponse = await fetch(`${baseUrl}/api/admin/matches/cards/export`, {
       headers: { Cookie: cookie }
     });

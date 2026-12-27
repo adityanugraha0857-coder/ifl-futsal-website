@@ -325,6 +325,7 @@ db.exec(`
     player_name TEXT NOT NULL,
     jersey_number INTEGER NOT NULL,
     goals INTEGER NOT NULL CHECK(goals > 0),
+    own_goal INTEGER NOT NULL DEFAULT 0 CHECK(own_goal IN (0,1)),
     FOREIGN KEY(match_id) REFERENCES matches(id) ON DELETE CASCADE
   );
   CREATE TABLE IF NOT EXISTS match_cards (
@@ -671,6 +672,9 @@ for (const table of ['match_scorers', 'match_cards']) {
   const columns = new Set(db.pragma(`table_info(${table})`).map(item => item.name));
   if (!columns.has('minute')) db.exec(`ALTER TABLE ${table} ADD COLUMN minute INTEGER`);
   if (!columns.has('half')) db.exec(`ALTER TABLE ${table} ADD COLUMN half TEXT NOT NULL DEFAULT 'first'`);
+  if (table === 'match_scorers' && !columns.has('own_goal')) {
+    db.exec('ALTER TABLE match_scorers ADD COLUMN own_goal INTEGER NOT NULL DEFAULT 0 CHECK(own_goal IN (0,1))');
+  }
 }
 const competitionConfigColumns = new Set(db.pragma('table_info(competition_configs)').map(column => column.name));
 if (!competitionConfigColumns.has('competition_format')) {
@@ -1351,8 +1355,8 @@ function getPublicMatches(eventId = null) {
   `).all(...(eventId === null ? [] : [eventId]));
   const lineups = db.prepare('SELECT * FROM match_rosters ORDER BY sort_order, id').all();
   const officials = db.prepare('SELECT * FROM match_officials ORDER BY sort_order, id').all();
-  const scorers = db.prepare(`SELECT match_id,team_side,player_id,player_name,jersey_number,SUM(goals) AS goals,minute,half
-    FROM match_scorers GROUP BY match_id,team_side,player_id,player_name,jersey_number,minute,half
+  const scorers = db.prepare(`SELECT match_id,team_side,player_id,player_name,jersey_number,SUM(goals) AS goals,minute,half,own_goal
+    FROM match_scorers GROUP BY match_id,team_side,player_id,player_name,jersey_number,minute,half,own_goal
     ORDER BY player_name COLLATE NOCASE,half,minute`).all();
   const cards = db.prepare(`SELECT match_id,team_side,player_id,player_name,jersey_number,card_type,minute,half
     FROM match_cards ORDER BY player_name COLLATE NOCASE,id`).all();
@@ -1394,6 +1398,7 @@ function getPublicMatches(eventId = null) {
       name: scorer.player_name,
       number: scorer.jersey_number > 0 ? scorer.jersey_number : null,
       goals: scorer.goals,
+      own_goal: Boolean(scorer.own_goal),
       minute: scorer.minute,
       half: scorer.half
     });
@@ -1648,19 +1653,24 @@ function validateMatchScorers(raw, teams, homeScore, awayScore, status) {
     return { error: 'Data pencetak gol tidak valid.' };
   }
   const scorers = [];
+  const creditedGoals = { home: 0, away: 0 };
+  const hasRosterBySide = {};
   for (const side of ['home', 'away']) {
     const entries = raw[side];
     if (entries.length > 99) return { error: 'Maksimal 99 catatan gol per tim.' };
     const team = teams[side];
-    const hasRoster = team && Boolean(db.prepare(`SELECT 1 FROM team_roster_submissions
+    hasRosterBySide[side] = team && Boolean(db.prepare(`SELECT 1 FROM team_roster_submissions
       WHERE event_team_id=? AND status='approved' LIMIT 1`).get(team.id));
-    let totalGoals = 0;
     for (const entry of entries) {
       const goals = Number(entry?.goals);
+      const ownGoal = entry?.own_goal === true;
       const minute = entry?.minute === '' || entry?.minute == null ? null : Number(entry.minute);
       const half = entry?.half === 'second' ? 'second' : entry?.half === 'first' || entry?.half == null ? 'first' : null;
       if (!Number.isInteger(goals) || goals < 1 || goals > 99) {
         return { error: `Pilih pemain dan jumlah gol yang valid untuk tim ${side === 'home' ? 'home' : 'away'}.` };
+      }
+      if (entry?.own_goal !== undefined && typeof entry.own_goal !== 'boolean') {
+        return { error: 'Status gol bunuh diri tidak valid.' };
       }
       if (!half) return { error: 'Pilih babak pertama atau babak kedua untuk setiap gol.' };
       if (minute !== null && (!Number.isInteger(minute) || minute < 0 || minute > 999)) {
@@ -1669,15 +1679,23 @@ function validateMatchScorers(raw, teams, homeScore, awayScore, status) {
       const validatedPlayer = validateMatchEventPlayer(entry, team, 'pencetak gol');
       if (validatedPlayer.error) return validatedPlayer;
       const player = validatedPlayer.player;
-      scorers.push({ side, ...player, goals, minute, half });
-      totalGoals += goals;
+      scorers.push({ side, ...player, goals, own_goal: ownGoal, minute, half });
+      const creditedSide = ownGoal ? (side === 'home' ? 'away' : 'home') : side;
+      creditedGoals[creditedSide] += goals;
     }
-    const matchScore = side === 'home' ? homeScore : awayScore;
     if (entries.length && status !== 'Selesai') {
       return { error: 'Pencetak gol hanya dapat dicatat pada pertandingan yang sudah selesai.' };
     }
-    if (status === 'Selesai' && (entries.length || (hasRoster && matchScore > 0)) && totalGoals !== matchScore) {
-      return { error: 'Jumlah gol pencetak gol harus sama dengan skor akhir setiap tim.' };
+  }
+  if (status === 'Selesai') {
+    for (const side of ['home', 'away']) {
+      const matchScore = side === 'home' ? homeScore : awayScore;
+      const opponentSide = side === 'home' ? 'away' : 'home';
+      const hasOwnGoalCredited = raw[opponentSide].some(entry => entry?.own_goal === true);
+      if ((raw[side].length || hasOwnGoalCredited || (hasRosterBySide[side] && matchScore > 0)) &&
+          creditedGoals[side] !== matchScore) {
+        return { error: 'Jumlah gol pencetak gol harus sama dengan skor akhir setiap tim.' };
+      }
     }
   }
   return { scorers };
@@ -1687,11 +1705,11 @@ function saveMatchScorers(matchId, scorers) {
   const save = db.transaction(() => {
     db.prepare('DELETE FROM match_scorers WHERE match_id=?').run(matchId);
     const insert = db.prepare(`INSERT INTO match_scorers(
-      match_id,team_side,player_id,player_name,jersey_number,goals,minute,half
-    ) VALUES(?,?,?,?,?,?,?,?)`);
+      match_id,team_side,player_id,player_name,jersey_number,goals,own_goal,minute,half
+    ) VALUES(?,?,?,?,?,?,?,?,?)`);
     scorers.forEach(scorer => insert.run(
       matchId, scorer.side, scorer.id, scorer.player_name, scorer.jersey_number,
-      scorer.goals, scorer.minute, scorer.half
+      scorer.goals, scorer.own_goal ? 1 : 0, scorer.minute, scorer.half
     ));
   });
   save();
@@ -1792,7 +1810,7 @@ app.get('/api/public/events/:id', (req, res) => {
     const rows = db.prepare(`SELECT ms.player_name AS name,NULLIF(ms.jersey_number,0) AS number,
       MAX(COALESCE(et.team_name,CASE ms.team_side WHEN 'home' THEN m.home_team ELSE m.away_team END)) AS team,
       MAX(COALESCE(et.logo_name,CASE ms.team_side WHEN 'home' THEN m.home_logo ELSE m.away_logo END)) AS team_logo,
-      p.photo_name AS photo,SUM(ms.goals) AS goals
+      p.photo_name AS photo,SUM(CASE WHEN ms.own_goal=0 THEN ms.goals ELSE 0 END) AS goals
       FROM match_scorers ms
       JOIN matches m ON m.id=ms.match_id
       LEFT JOIN team_roster_players p ON p.id=ms.player_id
@@ -1802,6 +1820,7 @@ app.get('/api/public/events/:id', (req, res) => {
         AND m.phase IN ('league','knockout')
       GROUP BY ms.player_name,ms.jersey_number,
         LOWER(TRIM(COALESCE(et.team_name,CASE ms.team_side WHEN 'home' THEN m.home_team ELSE m.away_team END))),p.photo_name
+      HAVING SUM(CASE WHEN ms.own_goal=0 THEN ms.goals ELSE 0 END)>0
       ORDER BY goals DESC,name COLLATE NOCASE,team COLLATE NOCASE`).all(id, category);
     return [category, rows.map(row => ({ ...row, event_category: category }))];
   }));
@@ -5647,7 +5666,7 @@ app.get('/api/admin/matches/cards/export', requireAdmin, async (req, res, next) 
       m.home_score,m.away_score,m.event_category,m.round_name,e.title AS event_title
       FROM matches m LEFT JOIN events e ON e.id=m.event_id
       ORDER BY m.match_date,m.match_time,m.id`).all();
-    const scorers = db.prepare(`SELECT match_id,team_side,player_name,jersey_number,goals,minute,half
+    const scorers = db.prepare(`SELECT match_id,team_side,player_name,jersey_number,goals,own_goal,minute,half
       FROM match_scorers ORDER BY match_id,id`).all();
     const cards = db.prepare(`SELECT match_id,team_side,player_name,jersey_number,card_type,minute,half
       FROM match_cards ORDER BY match_id,id`).all();
@@ -5685,7 +5704,7 @@ app.get('/api/admin/matches/cards/export', requireAdmin, async (req, res, next) 
         ];
         const records = [
           ...(scorersByMatch.get(match.id) || []).map(scorer => ({
-            kind: 'Gol', side: scorer.team_side, name: scorer.player_name,
+            kind: scorer.own_goal ? 'Gol Bunuh Diri (OG)' : 'Gol', side: scorer.team_side, name: scorer.player_name,
             number: scorer.jersey_number || '', goals: scorer.goals, card: '',
             minute: scorer.minute ?? '', half: scorer.half === 'second' ? 'Kedua' : 'Pertama'
           })),

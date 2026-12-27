@@ -102,6 +102,7 @@
       <input data-scorer-name list="${side}ScorerSuggestions" maxlength="100" value="${scorer.player_id?'':escapeHtml(scorer.name||'')}" placeholder="Atau masukkan nama manual" aria-label="Nama pencetak gol">
       <input data-scorer-number type="number" min="0" max="9999" value="${scorer.player_id?'':Number(scorer.number)>0?Number(scorer.number):''}" placeholder="No." aria-label="Nomor punggung (opsional)">
       <input data-scorer-goals type="number" min="1" max="99" value="${scorer.goals??1}" aria-label="Jumlah gol">
+      <label class="admin-scorer-own-goal"><input data-scorer-own-goal type="checkbox"${scorer.own_goal?' checked':''} aria-label="Gol bunuh diri"><span>OG</span></label>
       <button class="mini-btn delete" data-remove-scorer type="button">Hapus</button>
     </div>`;
   }
@@ -113,6 +114,7 @@
       const playerName=row.querySelector('[data-scorer-name]').value.trim();
       const jerseyNumber=row.querySelector('[data-scorer-number]').value;
       const goals=row.querySelector('[data-scorer-goals]').value;
+      const ownGoal=row.querySelector('[data-scorer-own-goal]').checked;
       if(!playerId&&!playerName) continue;
       if(!goals||!Number.isInteger(Number(goals))||Number(goals)<1||
          (jerseyNumber!==''&&(!Number.isInteger(Number(jerseyNumber))||Number(jerseyNumber)<0||Number(jerseyNumber)>9999))) {
@@ -120,7 +122,8 @@
       }
       scorers.push({
         ...(playerId?{player_id:Number(playerId)}:{player_name:playerName,jersey_number:jerseyNumber}),
-        goals:Number(goals)
+        goals:Number(goals),
+        own_goal:ownGoal
       });
     }
     return scorers;

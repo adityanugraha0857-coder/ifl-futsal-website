@@ -118,16 +118,16 @@
     const scorerTotals = new Map();
     scorers.forEach(scorer => {
       const key = scorer.player_id == null
-        ? `${scorer.name || ''}#${scorer.number ?? ''}`
-        : String(scorer.player_id);
+        ? `${scorer.name || ''}#${scorer.number ?? ''}#${scorer.own_goal ? 'own' : 'regular'}`
+        : `${scorer.player_id}#${scorer.own_goal ? 'own' : 'regular'}`;
       const existing = scorerTotals.get(key);
       if (existing) existing.goals += Math.max(0, Number(scorer.goals) || 0);
       else scorerTotals.set(key, { ...scorer, goals: Math.max(0, Number(scorer.goals) || 0) });
     });
     const scorerList = scorers.length
       ? `<section class="match-team-event-group"><h3>PENCETAK GOL</h3><ul>${[...scorerTotals.values()].map(scorer => `<li class="match-goal-scorer">
-          <span>${escapeHtml(scorer.name)}${scorer.number == null ? '' : ` <small>#${escapeHtml(scorer.number)}</small>`}</span>
-          <span class="match-goal-icons" role="img" aria-label="${Math.min(99, scorer.goals)} gol">${Array.from({ length: Math.min(99, scorer.goals) }, () => '<span aria-hidden="true">⚽</span>').join('')}</span>
+          <span>${escapeHtml(scorer.name)}${scorer.number == null ? '' : ` <small>#${escapeHtml(scorer.number)}</small>`}${scorer.own_goal ? ' <small class="match-goal-own-goal">OG</small>' : ''}</span>
+          <span class="match-goal-icons" role="img" aria-label="${Math.min(99, scorer.goals)} gol${scorer.own_goal ? ' bunuh diri' : ''}">${Array.from({ length: Math.min(99, scorer.goals) }, () => '<span aria-hidden="true">⚽</span>').join('')}</span>
         </li>`).join('')}</ul></section>`
       : '';
     const cardList = cards.length
@@ -261,7 +261,7 @@
           return sameName && sameNumber;
         };
         const playerGoals = (match.scorers?.[sideName] || []).filter(isPlayer);
-        goals += playerGoals.reduce((total, scorer) => total + Math.max(0, Number(scorer.goals) || 0), 0);
+        goals += playerGoals.reduce((total, scorer) => total + (scorer.own_goal ? 0 : Math.max(0, Number(scorer.goals) || 0)), 0);
         (match.cards?.[sideName] || []).filter(isPlayer).forEach(card => {
           if (card.type === 'yellow' || card.type === 'red') cards[card.type] += 1;
         });
