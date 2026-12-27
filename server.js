@@ -1789,8 +1789,10 @@ app.get('/api/public/events/:id', (req, res) => {
     )
   ]));
   const leaderboard = Object.fromEntries(parseCategories(event.categories).map(category => {
-    const rows = db.prepare(`SELECT ms.player_name AS name,NULLIF(ms.jersey_number,0) AS number,et.team_name AS team,
-      et.logo_name AS team_logo,p.photo_name AS photo,SUM(ms.goals) AS goals
+    const rows = db.prepare(`SELECT ms.player_name AS name,NULLIF(ms.jersey_number,0) AS number,
+      COALESCE(et.team_name,CASE ms.team_side WHEN 'home' THEN m.home_team ELSE m.away_team END) AS team,
+      COALESCE(et.logo_name,CASE ms.team_side WHEN 'home' THEN m.home_logo ELSE m.away_logo END) AS team_logo,
+      p.photo_name AS photo,SUM(ms.goals) AS goals
       FROM match_scorers ms
       JOIN matches m ON m.id=ms.match_id
       LEFT JOIN team_roster_players p ON p.id=ms.player_id
@@ -1798,7 +1800,9 @@ app.get('/api/public/events/:id', (req, res) => {
         WHEN 'home' THEN m.home_event_team_id ELSE m.away_event_team_id END
       WHERE m.event_id=? AND m.event_category=? AND m.status='Selesai'
         AND m.phase IN ('league','knockout')
-      GROUP BY ms.player_name,ms.jersey_number,et.team_name,et.logo_name,p.photo_name
+      GROUP BY ms.player_name,ms.jersey_number,et.team_name,et.logo_name,
+        CASE ms.team_side WHEN 'home' THEN m.home_team ELSE m.away_team END,
+        CASE ms.team_side WHEN 'home' THEN m.home_logo ELSE m.away_logo END,p.photo_name
       ORDER BY goals DESC,name COLLATE NOCASE,team COLLATE NOCASE`).all(id, category);
     return [category, rows.map(row => ({ ...row, event_category: category }))];
   }));

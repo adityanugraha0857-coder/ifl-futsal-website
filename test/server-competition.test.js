@@ -893,9 +893,26 @@ test('stores group results, creates a bracket, and advances winners automaticall
     const manualScorerRow = manualLeaderboard.leaderboard.Open.find(row => row.name === 'Pemain Gol Manual');
     assert.equal(manualScorerRow.goals, 2);
     assert.equal(manualScorerRow.team, 'Tim Foto Diperbarui');
+    const manualTeam = manualLeaderboard.participants.find(team => team.name === manualScorerRow.team);
+    assert.equal(manualScorerRow.team_logo, manualTeam.logo);
     assert.equal(manualLeaderboard.matches.find(match => match.id === manualMatch.id).scorers.home[0].number, 18);
     assert.equal(manualLeaderboard.matches.find(match => match.id === manualMatch.id).cards.away[0].type, 'red');
     assert.equal(manualLeaderboard.matches.find(match => match.id === manualFollowupMatch.id).scorers.home[0].name, 'Pemain Gol Manual');
+    const testDb = new Database(path.join(dataDir, 'ifl-events.sqlite'));
+    const manualMatchTeam = testDb.prepare('SELECT home_event_team_id,home_logo FROM matches WHERE id=?').get(manualMatch.id);
+    try {
+      assert.ok(manualMatchTeam.home_event_team_id);
+      testDb.prepare('UPDATE matches SET home_event_team_id=NULL WHERE id=?').run(manualMatch.id);
+      const leaderboardWithoutTeamLink = await request(`/api/public/events/${rosterEvent.id}`);
+      const fallbackScorerRow = leaderboardWithoutTeamLink.leaderboard.Open.find(row => row.name === 'Pemain Gol Manual');
+      assert.equal(fallbackScorerRow.team, 'Tim Foto Diperbarui');
+      assert.equal(fallbackScorerRow.team_logo, manualMatchTeam.home_logo);
+    } finally {
+      if (manualMatchTeam) {
+        testDb.prepare('UPDATE matches SET home_event_team_id=? WHERE id=?').run(manualMatchTeam.home_event_team_id, manualMatch.id);
+      }
+      testDb.close();
+    }
     const matchReportResponse = await fetch(`${baseUrl}/api/admin/matches/cards/export`, {
       headers: { Cookie: cookie }
     });
