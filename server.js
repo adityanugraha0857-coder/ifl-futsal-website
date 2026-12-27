@@ -1612,14 +1612,28 @@ function getEventTeamLogo(eventId, teamName, teamId = null) {
   return db.prepare('SELECT team_name,logo_name FROM event_teams WHERE event_id=?').all(eventId)
     .find(team => normalizeTeamName(team.team_name) === normalizedName)?.logo_name || null;
 }
-function resolveMatchLogo(eventId, teamName, existing, side, eventTeam) {
+function getPreviousManualTeamLogo(eventId, eventCategory, teamName) {
+  const normalizedName = normalizeTeamName(teamName);
+  if (!normalizedName) return null;
+  const previousTeams = db.prepare(`SELECT team_name,logo_name FROM (
+    SELECT home_team AS team_name,home_logo AS logo_name,match_date,match_time,id FROM matches
+      WHERE event_id IS ? AND event_category=? AND home_event_team_id IS NULL AND home_logo IS NOT NULL
+    UNION ALL
+    SELECT away_team AS team_name,away_logo AS logo_name,match_date,match_time,id FROM matches
+      WHERE event_id IS ? AND event_category=? AND away_event_team_id IS NULL AND away_logo IS NOT NULL
+  ) ORDER BY match_date DESC,match_time DESC,id DESC`).all(
+    eventId, eventCategory, eventId, eventCategory
+  );
+  return previousTeams.find(team => normalizeTeamName(team.team_name) === normalizedName)?.logo_name || null;
+}
+function resolveMatchLogo(eventId, eventCategory, teamName, existing, side, eventTeam) {
   if (eventTeam) return eventTeam.logo_name;
   if (existing && existing.event_id === eventId &&
       existing[`${side}_event_team_id`] == null &&
       normalizeTeamName(existing[`${side}_team`]) === normalizeTeamName(teamName)) {
-    return existing[`${side}_logo`];
+    if (existing[`${side}_logo`]) return existing[`${side}_logo`];
   }
-  return null;
+  return getPreviousManualTeamLogo(eventId, eventCategory, teamName);
 }
 function validateMatchEventPlayer(entry, team, description) {
   const rawPlayerId = entry?.player_id;
@@ -5794,8 +5808,8 @@ app.post('/api/admin/matches', requireAdmin, (req, res) => {
   if (cardData.error) return apiError(res, cardData.error);
   const manOfMatchData = validateManOfMatch(b.man_of_match_player_id, teamData.teams, status);
   if (manOfMatchData.error) return apiError(res, manOfMatchData.error);
-  const homeLogo = resolveMatchLogo(eventId, home, null, 'home', teamData.teams.home);
-  const awayLogo = resolveMatchLogo(eventId, away, null, 'away', teamData.teams.away);
+  const homeLogo = resolveMatchLogo(eventId, eventCategory, home, null, 'home', teamData.teams.home);
+  const awayLogo = resolveMatchLogo(eventId, eventCategory, away, null, 'away', teamData.teams.away);
   const saveMatch = db.transaction(() => {
     const info = db.prepare(`INSERT INTO matches(
       event_id,match_date,match_time,home_team,away_team,home_event_team_id,away_event_team_id,
@@ -5891,8 +5905,8 @@ app.put('/api/admin/matches/:id', requireAdmin, (req, res) => {
   }
   const oldEventId = existing.event_id;
   const oldCategory = existing.event_category;
-  const homeLogo = generated ? existing.home_logo : resolveMatchLogo(eventId, home, existing, 'home', teamData.teams.home);
-  const awayLogo = generated ? existing.away_logo : resolveMatchLogo(eventId, away, existing, 'away', teamData.teams.away);
+  const homeLogo = generated ? existing.home_logo : resolveMatchLogo(eventId, eventCategory, home, existing, 'home', teamData.teams.home);
+  const awayLogo = generated ? existing.away_logo : resolveMatchLogo(eventId, eventCategory, away, existing, 'away', teamData.teams.away);
   const manOfMatch = manOfMatchData.player;
   db.prepare(`UPDATE matches SET event_id=?,match_date=?,match_time=?,home_team=?,away_team=?,home_score=?,away_score=?,
     venue=?,status=?,round_name=?,event_category=?,phase=?,group_name=?,home_penalty_score=?,away_penalty_score=?,

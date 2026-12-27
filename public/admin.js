@@ -850,9 +850,38 @@
   }
   function getMatchTeamName(side) {
     const select=$(`#${side}TeamSelect`);
+    const historicalTeam=!select.hidden?select.selectedOptions[0]?.dataset.historyTeam:'';
+    if(historicalTeam) return historicalTeam;
     const teamId=getMatchEventTeamId(side);
     const participant=teamId&&state.event_teams.find(team=>team.id===teamId);
     return participant?participant.team_name:$(`#${side}Team`).value.trim();
+  }
+  function normalizeMatchTeamName(teamName) {
+    return String(teamName||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID');
+  }
+  function previousManualMatchTeams(eventId,category,registeredTeams) {
+    const registeredNames=new Set(registeredTeams.map(team=>normalizeMatchTeamName(team.team_name)));
+    const previousTeams=new Map();
+    const matches=state.matches.filter(match=>
+      Number(match.event_id||0)===Number(eventId||0)&&(match.event_category||'')===category)
+      .sort((first,second)=>
+        String(first.match_date||'').localeCompare(String(second.match_date||''))||
+        String(first.match_time||'').localeCompare(String(second.match_time||''))||
+        Number(first.id)-Number(second.id));
+    for(const match of matches) {
+      for(const side of ['home','away']) {
+        if(Number(match[`${side}_event_team_id`]||0)) continue;
+        const name=String(match[`${side}_team`]||'').trim().replace(/\s+/g,' ');
+        const key=normalizeMatchTeamName(name);
+        if(!key||registeredNames.has(key)) continue;
+        const previous=previousTeams.get(key);
+        previousTeams.set(key,{
+          name,
+          logo:match[`${side}_logo`]||previous?.logo||null
+        });
+      }
+    }
+    return [...previousTeams.values()].sort((first,second)=>first.name.localeCompare(second.name,'id'));
   }
   function getMatchEventTeamId(side) {
     const select=$(`#${side}TeamSelect`);
@@ -872,6 +901,12 @@
       showLogo(side,participant.logo_name,null,false);
       return;
     }
+    const manualTeam=previousManualMatchTeams(eventId,$('#matchCategory').value,matchingTeams)
+      .find(item=>normalizeMatchTeamName(item.name)===normalizeMatchTeamName(teamName));
+    if(manualTeam?.logo) {
+      showLogo(side,manualTeam.logo,null,true);
+      return;
+    }
     const existing=state.matches.find(match=>match.id===Number($('#matchId').value));
     const sameExistingTeam=existing?.event_id===eventId&&
       existing[`${side}_team`].trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID')===
@@ -882,12 +917,13 @@
     const category=$('#matchCategory').value;
     const teams=state.event_teams.filter(team=>team.event_id===Number(eventId) &&
       team.event_category===category);
+    const manualTeams=previousManualMatchTeams(eventId,category,teams);
     for(const side of ['home','away']) {
       const select=$(`#${side}TeamSelect`);
       const input=$(`#${side}Team`);
       const selectedTeam=side==='home'?homeTeam:awayTeam;
       const selectedTeamId=side==='home'?homeTeamId:awayTeamId;
-      if(!teams.length) {
+      if(!teams.length&&!manualTeams.length) {
         select.hidden=true;
         select.disabled=true;
         input.hidden=false;
@@ -906,15 +942,24 @@
             team.team_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID'));
           return `<option value="${team.id}">${escapeHtml(team.team_name)}${duplicate?` · Peserta #${team.id}`:''}</option>`;
         }).join('')+
+        (manualTeams.length?`<optgroup label="Tim manual sebelumnya">${manualTeams.map((team,index)=>
+          `<option value="__history_${index}__" data-history-team="${escapeHtml(team.name)}" data-history-logo="${escapeHtml(team.logo||'')}">${escapeHtml(team.name)}${team.logo?' · Logo tersimpan':''}</option>`
+        ).join('')}</optgroup>`:'')+
         '<option value="__manual__">Input tim manual…</option>';
-      const namedParticipants=teams.filter(team=>team.team_name.trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID')===
-        String(selectedTeam||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('id-ID'));
+      const normalizedSelectedTeam=normalizeMatchTeamName(selectedTeam);
+      const namedParticipants=teams.filter(team=>normalizeMatchTeamName(team.team_name)===normalizedSelectedTeam);
       const participant=selectedTeamId
         ? teams.find(team=>team.id===Number(selectedTeamId))
         : namedParticipants.length===1?namedParticipants[0]:null;
+      const historicalTeamIndex=manualTeams.findIndex(team=>normalizeMatchTeamName(team.name)===normalizedSelectedTeam);
       if(participant) {
         select.value=String(participant.id);
         input.value=participant.team_name;
+        input.hidden=true;
+        input.required=false;
+      } else if(selectedTeam&&historicalTeamIndex>=0) {
+        select.value=`__history_${historicalTeamIndex}__`;
+        input.value=manualTeams[historicalTeamIndex].name;
         input.hidden=true;
         input.required=false;
       } else if(!selectedTeam) {

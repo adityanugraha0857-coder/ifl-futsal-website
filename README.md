@@ -35,7 +35,7 @@ Database SQLite dibuat otomatis pada folder `data/` saat server dijalankan. Data
 ## Fitur panel admin
 - Login menggunakan username dan password yang diverifikasi server dengan bcrypt.
 - Membuat, mengedit, dan menghapus event.
-- Membuat, mengedit, dan menghapus jadwal pertandingan; daftar jadwal dan hasil dapat dicari berdasarkan nama tim home atau away.
+- Membuat, mengedit, dan menghapus jadwal pertandingan; daftar jadwal dan hasil dapat dicari berdasarkan nama tim home atau away. Nama tim yang pernah dimasukkan manual dapat dipilih kembali pada event/kategori yang sama, dengan logo terakhir ikut digunakan.
 - Mengunggah logo PNG, JPG, atau WEBP untuk tim home dan away pada setiap pertandingan.
 - Menampilkan profil skuad tiap peserta per kategori, termasuk foto pemain, nomor punggung, posisi, foto pelatih, dan jabatan ofisial.
 - Menghubungkan peserta yang dipilih di form pertandingan dengan logo tim, roster pemain, dan pencatat gol.

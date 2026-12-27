@@ -963,6 +963,42 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.equal(ownGoalMatchData.home_score, 0);
     assert.equal(ownGoalMatchData.away_score, 1);
     assert.equal(ownGoalEvent.leaderboard.Open.some(row => row.name === 'Pemain Gol Bunuh Diri'), false);
+    assert.ok(manualTeam.logo);
+    const manualLogoMatch = await request('/api/admin/matches', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'Open',
+        match_date: '2026-11-04',
+        home_team: 'Tim Manual Berlogo',
+        away_team: 'Lawan Manual Satu',
+        status: 'Terjadwal',
+        phase: 'other'
+      })
+    });
+    const logoDb = new Database(path.join(dataDir, 'ifl-events.sqlite'));
+    try {
+      logoDb.prepare('UPDATE matches SET home_logo=? WHERE id=?').run(manualTeam.logo, manualLogoMatch.id);
+    } finally {
+      logoDb.close();
+    }
+    const reusedLogoMatch = await request('/api/admin/matches', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: rosterEvent.id,
+        event_category: 'Open',
+        match_date: '2026-11-05',
+        home_team: 'Tim Manual Berlogo',
+        away_team: 'Lawan Manual Dua',
+        status: 'Terjadwal',
+        phase: 'other'
+      })
+    });
+    const reusedLogoEvent = await request(`/api/public/events/${rosterEvent.id}`);
+    assert.equal(
+      reusedLogoEvent.matches.find(match => match.id === reusedLogoMatch.id).home_logo,
+      manualTeam.logo
+    );
     const matchReportResponse = await fetch(`${baseUrl}/api/admin/matches/cards/export`, {
       headers: { Cookie: cookie }
     });
