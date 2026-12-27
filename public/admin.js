@@ -827,10 +827,13 @@
       const nav=$(`#match${type[0].toUpperCase()+type.slice(1)}Nav`);
       nav.innerHTML=options.map(option=>`<button class="admin-match-filter-tab${option.value===selected?' active':''}" type="button" data-match-filter="${type}" data-filter-value="${escapeHtml(option.value)}" aria-pressed="${option.value===selected}">${escapeHtml(option.label)}</button>`).join('');
     }
-    const filtered=byCategory.filter(match=>matchFilters.date==='all'||match.match_date===matchFilters.date)
+    const teamQuery=$('#matchTeamSearch').value.trim().toLocaleLowerCase('id-ID');
+    const filtered=byCategory.filter(match=>
+      (matchFilters.date==='all'||match.match_date===matchFilters.date) &&
+      (!teamQuery||`${match.home_team} ${match.away_team}`.toLocaleLowerCase('id-ID').includes(teamQuery)))
       .sort((first,second)=>(first.match_date+first.match_time).localeCompare(second.match_date+second.match_time));
     $('#matchFilterSummary').textContent=`${filtered.length} pertandingan ditampilkan`;
-    $('#matchesTable').innerHTML=filtered.length ? filtered.map(m=>`<tr><td>${escapeHtml(fmtDate(m.match_date))}<br>${escapeHtml(m.match_time || '—')}</td><td><b>${escapeHtml(m.home_team)} vs ${escapeHtml(m.away_team)}</b><br><span style="color:#918978">${escapeHtml(m.event_title || m.round_name || 'Tanpa event')}${m.event_category?` · ${escapeHtml(m.event_category)}`:''}${m.phase==='group'?m.group_name?` · Grup ${escapeHtml(m.group_name)}`:' · Fase grup':m.phase==='league'?' · Fase liga':m.phase==='knockout'?' · Babak gugur':''}</span></td><td>${m.home_score==null?'—':Number(m.home_score)} : ${m.away_score==null?'—':Number(m.away_score)}${m.home_penalty_score==null?'':`<br><small>Penalti ${Number(m.home_penalty_score)} : ${Number(m.away_penalty_score)}</small>`}</td><td>${escapeHtml(m.status)}</td><td><div class="table-actions"><button class="mini-btn" data-edit-match="${m.id}">Edit</button>${m.generated_bracket?'':'<button class="mini-btn delete" data-delete-match="'+m.id+'">Hapus</button>'}</div></td></tr>`).join('') : '<tr><td colspan="5">Tidak ada pertandingan pada filter yang dipilih.</td></tr>';
+    $('#matchesTable').innerHTML=filtered.length ? filtered.map(m=>`<tr><td>${escapeHtml(fmtDate(m.match_date))}<br>${escapeHtml(m.match_time || '—')}</td><td><b>${escapeHtml(m.home_team)} vs ${escapeHtml(m.away_team)}</b><br><span style="color:#918978">${escapeHtml(m.event_title || m.round_name || 'Tanpa event')}${m.event_category?` · ${escapeHtml(m.event_category)}`:''}${m.phase==='group'?m.group_name?` · Grup ${escapeHtml(m.group_name)}`:' · Fase grup':m.phase==='league'?' · Fase liga':m.phase==='knockout'?' · Babak gugur':''}</span></td><td>${m.home_score==null?'—':Number(m.home_score)} : ${m.away_score==null?'—':Number(m.away_score)}${m.home_penalty_score==null?'':`<br><small>Penalti ${Number(m.home_penalty_score)} : ${Number(m.away_penalty_score)}</small>`}</td><td>${escapeHtml(m.status)}</td><td><div class="table-actions"><button class="mini-btn" data-edit-match="${m.id}">Edit</button>${m.generated_bracket?'':'<button class="mini-btn delete" data-delete-match="'+m.id+'">Hapus</button>'}</div></td></tr>`).join('') : `<tr><td colspan="5">${teamQuery?'Tidak ada pertandingan dengan nama tim yang cocok.':'Tidak ada pertandingan pada filter yang dipilih.'}</td></tr>`;
   }
   function fillSettings() {
     const s=state.settings;
@@ -1319,6 +1322,7 @@
     if(type==='category') matchFilters.date='all';
     renderMatchTable();
   });
+  $('#matchTeamSearch').addEventListener('input',()=>renderMatchTable());
   $('#downloadMatchCardReport').addEventListener('click',event=>{
     downloadMatchCardReport(event.currentTarget);
   });

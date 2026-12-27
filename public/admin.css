@@ -233,6 +233,7 @@
 .admin-match-filter-group nav{gap:7px}
 .admin-match-filter-group nav button{border-radius:999px}
 .admin-match-filter-group nav button.active{box-shadow:0 3px 12px rgba(232,195,107,.12)}
+.admin-match-team-search{margin:0}
 .login-wrap{border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.3)}
 .login-wrap .admin-btn{border-radius:8px}
 .admin-back:focus-visible,.admin-tab:focus-visible,.admin-btn:focus-visible,.mini-btn:focus-visible,.admin-logout:focus-visible{outline:2px solid var(--gold2);outline-offset:3px}
