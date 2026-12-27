@@ -277,7 +277,7 @@
         <strong class="podium-rank">${rank}</strong>
         <span class="podium-player-photo">${row.photo ? `<img src="/team-logos/${encodeURIComponent(row.photo)}" alt="Foto ${escapeHtml(row.name)}">` : '⚽'}</span>
         <b class="podium-player-name">${escapeHtml(row.name)}</b>
-        <small class="podium-team-name">${escapeHtml(row.team)}</small>
+        <small class="podium-team-name">${row.team_logo ? `<img src="/team-logos/${encodeURIComponent(row.team_logo)}" alt="" loading="lazy">` : ''}<span>${escapeHtml(row.team)}</span></small>
         <strong class="podium-goals">${Number(row.goals)} <small>GOL</small></strong>
       </article>`).join('') : '';
     $('#leaderboardList').innerHTML = rows.length > 3 ? rows.slice(3).map((row, index) => `
