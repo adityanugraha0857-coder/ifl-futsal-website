@@ -33,7 +33,12 @@ Website event futsal dengan tampilan hitam-emas mengikuti logo yang diberikan. T
 Database SQLite dibuat otomatis pada folder `data/` saat server dijalankan. Data event, pertandingan, hasil, kontak dan sesi login disimpan di server, bukan hanya di browser.
 
 ## Pasang seperti aplikasi
-Website dapat dipasang sebagai aplikasi (PWA) dari browser tanpa melalui Play Store atau App Store. Buka website melalui HTTPS, lalu pilih **Pasang Aplikasi** atau menu **Install app / Tambahkan ke Layar Utama** di browser. Di iPhone/iPad, gunakan menu **Bagikan → Tambahkan ke Layar Utama**. Beranda dan aset statisnya dapat dibuka kembali saat offline setelah pernah dimuat; fitur yang memerlukan server tetap memerlukan koneksi internet.
+Website ini dapat dipasang sebagai aplikasi web (PWA) di Android, iPhone/iPad, dan desktop tanpa melalui Play Store atau App Store. Buka website melalui HTTPS:
+- **Android:** ketuk **Pasang Aplikasi** atau buka menu Chrome (⋮) → **Install app / Tambahkan ke layar utama**.
+- **iPhone/iPad:** buka di Safari, ketuk **Bagikan** → **Tambahkan ke Layar Utama**.
+- **Desktop:** pilih ikon install di bilah alamat Chrome/Edge. Di Safari macOS, pilih **File → Add to Dock**.
+
+Jika tombol **Pasang Aplikasi** tidak membuka dialog, tombol tersebut menampilkan petunjuk sesuai perangkat. Beranda dan aset statisnya dapat dibuka kembali saat offline setelah pernah dimuat; fitur yang memerlukan server tetap memerlukan koneksi internet.
 
 ## Fitur panel admin
 - Login menggunakan username dan password yang diverifikasi server dengan bcrypt.

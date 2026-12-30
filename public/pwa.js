@@ -24,7 +24,6 @@
     installButton = button;
     button.type = 'button';
     button.textContent = '＋ Pasang Aplikasi';
-    button.hidden = !isIos && !installPrompt;
     button.setAttribute('aria-label', 'Pasang IFL Event di perangkat ini');
     Object.assign(button.style, {
       position: 'fixed',
@@ -44,15 +43,22 @@
     button.addEventListener('click', async () => {
       if (!installPrompt) {
         if (isIos) {
-          window.alert('Untuk memasang IFL Event: ketuk tombol Bagikan di browser, lalu pilih “Tambahkan ke Layar Utama”.');
+          window.alert('Untuk memasang IFL Event di iPhone/iPad: buka halaman ini di Safari, ketuk Bagikan, lalu pilih “Tambahkan ke Layar Utama”.');
+        } else if (/android/i.test(navigator.userAgent)) {
+          window.alert('Untuk memasang IFL Event: buka menu browser (⋮), lalu pilih “Install app” atau “Tambahkan ke layar utama”. Jika pilihan tidak tersedia, buka situs ini di Chrome.');
+        } else if (/macintosh|mac os x/i.test(navigator.userAgent)) {
+          window.alert('Untuk memasang IFL Event di desktop: gunakan ikon install di bilah alamat Chrome/Edge. Di Safari macOS, pilih File → Add to Dock.');
+        } else {
+          window.alert('Untuk memasang IFL Event di desktop: gunakan ikon install di bilah alamat atau menu browser Chrome/Edge. Jika pilihan tidak tersedia, buka situs ini dengan Chrome atau Edge.');
         }
         return;
       }
 
-      installPrompt.prompt();
-      await installPrompt.userChoice;
+      const prompt = installPrompt;
       installPrompt = null;
-      button.hidden = true;
+      await prompt.prompt();
+      const choice = await prompt.userChoice;
+      if (choice.outcome === 'accepted') button.hidden = true;
     });
 
     document.body.append(button);
