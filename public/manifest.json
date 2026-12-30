@@ -1,6 +1,9 @@
 {
   "name": "IFL Event",
   "short_name": "IFL Event",
+  "description": "Event, jadwal, hasil pertandingan, dan komunitas futsal IFL Event Pontianak.",
+  "lang": "id",
+  "id": "/",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#080808",
