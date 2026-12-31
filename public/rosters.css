@@ -554,6 +554,8 @@
 .team-directory-type-tab:hover{transform:translateY(-1px);border-color:#8b713d;background:#201d15;color:var(--gold)}
 .team-directory-type-tab.active{border-color:var(--gold);background:var(--gold);color:#111}
 .league-table-wrap{overflow-x:auto;margin:0 0 34px;border:1px solid #39352a;border-radius:14px;background:#11100e}
+.league-category-table h3{margin:24px 0 10px;color:#f3eee1;font-family:var(--display);font-size:22px;letter-spacing:.5px}
+.league-category-table:first-child h3{margin-top:0}
 .league-table{width:100%;min-width:680px;border-collapse:collapse;text-align:center}
 .league-table th,.league-table td{padding:12px 10px;border-bottom:1px solid #29271f;font-size:11px}
 .league-table thead th{color:#b6ad9a;font-size:9px;letter-spacing:.7px}

@@ -276,8 +276,8 @@
       :'Tambahkan event dengan kategori pertandingan untuk mengelola klasemen.';
     const teams=state.standings?.[eventId]?.[category]?.[0]?.teams||[];
     $('#standingsAdminPreview').innerHTML=teams.length?`
-      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>POS</th><th>TIM</th><th>MAIN</th><th>MENANG</th><th>SERI</th><th>KALAH</th><th>SG</th><th>POIN</th></tr></thead>
-      <tbody>${teams.map((team,index)=>`<tr><td>${index+1}</td><td><b>${escapeHtml(team.team)}</b></td><td>${team.played}</td><td>${team.wins}</td><td>${team.draws}</td><td>${team.losses}</td><td>${team.goal_difference}</td><td><b>${team.points}</b></td></tr>`).join('')}</tbody></table></div>`
+      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>POS</th><th>TIM</th><th>MAIN</th><th>MENANG</th><th>SERI</th><th>KALAH</th><th>GM</th><th>GK</th><th>SG</th><th>POIN</th></tr></thead>
+      <tbody>${teams.map((team,index)=>`<tr><td>${index+1}</td><td><b>${escapeHtml(team.team)}</b></td><td>${team.played}</td><td>${team.wins}</td><td>${team.draws}</td><td>${team.losses}</td><td>${team.goals_for}</td><td>${team.goals_against}</td><td>${team.goal_difference}</td><td><b>${team.points}</b></td></tr>`).join('')}</tbody></table></div>`
       :'<p class="password-hint">Belum ada hasil fase grup/liga untuk ditampilkan.</p>';
   }
   function fillAdminEventTeamRegistrationOptions() {

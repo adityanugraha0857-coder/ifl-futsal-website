@@ -26,6 +26,7 @@
   let leaderboard = {};
   let standings = {};
   let selectedCategory = '';
+  let standingsCategory = 'all';
   let selectedDate = 'all';
 
   function setEventSeo(event) {
@@ -220,17 +221,24 @@
     renderStandings();
   }
   function renderStandings() {
-    const published = standings[selectedCategory] || [];
-    const league = published.find(group => group.name === 'Liga');
-    const rows = league?.teams || [];
-    const table = rows.length ? `<div class="league-table-wrap"><table class="league-table">
+    const categories = standingsCategory === 'all'
+      ? Object.keys(standings)
+      : standingsCategory ? [standingsCategory] : [];
+    const table = categories.length ? categories.map(category => {
+      const published = standings[category] || [];
+      const league = published.find(group => group.name === 'Liga');
+      const rows = league?.teams || [];
+      return rows.length ? `<section class="league-category-table">
+        ${categories.length > 1 ? `<h3>${escapeHtml(category)}</h3>` : ''}
+        <div class="league-table-wrap"><table class="league-table">
       <thead><tr><th>POS</th><th>TIM</th><th>MAIN</th><th>M</th><th>S</th><th>K</th><th>GM</th><th>GK</th><th>SG</th><th>POIN</th></tr></thead>
       <tbody>${rows.map((team, index) => `<tr>
         <td><b>${index + 1}</b></td><th scope="row">${escapeHtml(team.team)}</th>
         <td>${team.played}</td><td>${team.wins}</td><td>${team.draws}</td><td>${team.losses}</td>
         <td>${team.goals_for}</td><td>${team.goals_against}</td><td>${team.goal_difference}</td><td><b>${team.points}</b></td>
       </tr>`).join('')}</tbody>
-    </table></div>` : '<div class="empty-state">Klasemen belum tersedia. Admin belum mempublikasikannya atau belum ada hasil fase liga.</div>';
+    </table></div></section>` : `<section class="league-category-table">${categories.length > 1 ? `<h3>${escapeHtml(category)}</h3>` : ''}<div class="empty-state">Klasemen kategori ${escapeHtml(category)} belum dipublikasikan.</div></section>`;
+    }).join('') : '<div class="empty-state">Klasemen belum tersedia. Admin belum mempublikasikannya atau belum ada hasil fase liga.</div>';
     const knockout = matches.filter(match =>
       match.event_category === selectedCategory && match.phase === 'knockout'
     ).sort((a, b) => {
@@ -261,11 +269,15 @@
   }
   function renderCategories() {
     const buttons = eventCategories.map(category => `<button class="filter${category === selectedCategory ? ' active' : ''}" type="button" data-category="${escapeHtml(category)}">${escapeHtml(category)}</button>`).join('');
-    ['#eventCategoryFilters', '#participantCategoryFilters', '#leaderboardCategoryFilters', '#standingsCategoryFilters']
+    ['#eventCategoryFilters', '#participantCategoryFilters', '#leaderboardCategoryFilters']
       .forEach(selector => {
         $(selector).innerHTML = buttons;
         $(selector).hidden = !eventCategories.length;
       });
+    const standingsButtons = `<button class="filter${standingsCategory === 'all' ? ' active' : ''}" type="button" data-category="all">SEMUA KATEGORI</button>` +
+      eventCategories.map(category => `<button class="filter${standingsCategory === category ? ' active' : ''}" type="button" data-category="${escapeHtml(category)}">${escapeHtml(category)}</button>`).join('');
+    $('#standingsCategoryFilters').innerHTML = standingsButtons;
+    $('#standingsCategoryFilters').hidden = !eventCategories.length;
   }
   function renderDateFilters(items) {
     const dates = [...new Set(items.map(match => match.match_date).filter(Boolean))].sort();
@@ -462,6 +474,13 @@
   document.addEventListener('click', event => {
     if (event.target.closest('#eventRegisterButton.is-disabled')) {
       event.preventDefault();
+      return;
+    }
+    const standingsButton = event.target.closest('#standingsCategoryFilters [data-category]');
+    if (standingsButton) {
+      standingsCategory = standingsButton.dataset.category === 'all' ? 'all' : standingsButton.dataset.category;
+      renderCategories();
+      renderStandings();
       return;
     }
     const matchButton = event.target.closest('[data-match-id]');
