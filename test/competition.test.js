@@ -72,6 +72,24 @@ test('combines all group and league phase results into one league table', () => 
   ]);
 });
 
+test('merges team-name variants in the same standings table', () => {
+  const [league] = buildGroupStandings([
+    { phase: 'league', home_team: 'RABO X MJ', away_team: 'Alpha', home_score: 2, away_score: 0, status: 'Selesai' },
+    { phase: 'league', home_team: 'Rabo xmj', away_team: 'Beta', home_score: 1, away_score: 1, status: 'Selesai' },
+    { phase: 'league', home_team: 'IT  FC', away_team: 'IT.FC', home_score: 3, away_score: 1, status: 'Selesai' }
+  ], { unified: true });
+
+  const raboRows = league.teams.filter(team => team.team.toLocaleLowerCase('id-ID').replace(/[^a-z]/g, '') === 'raboxmj');
+  const itRows = league.teams.filter(team => team.team.toLocaleLowerCase('id-ID').replace(/[^a-z]/g, '') === 'itfc');
+
+  assert.equal(raboRows.length, 1);
+  assert.equal(raboRows[0].played, 2);
+  assert.equal(raboRows[0].points, 4);
+  assert.equal(itRows.length, 1);
+  assert.equal(itRows[0].played, 2);
+  assert.equal(itRows[0].points, 3);
+});
+
 test('selects group winners, both top teams, or a configured number of best runners-up', () => {
   const groups = buildGroupStandings([
     { phase: 'group', group_name: 'A', home_team: 'A1', away_team: 'A2', home_score: 2, away_score: 0, status: 'Selesai' },
