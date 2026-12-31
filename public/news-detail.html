@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/styles.css?v=15">
     <link rel="stylesheet" href="/nav.css">
-    <link rel="stylesheet" href="/news.css?v=2">
+    <link rel="stylesheet" href="/news.css?v=4">
     <title>Berita IFL Event</title>
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="IFL Event">
@@ -41,14 +41,28 @@
       </nav>
     </header>
     <main class="news-shell news-detail-shell">
-      <a class="news-back-link" href="/berita">← KEMBALI KE BERITA</a>
+      <nav class="news-breadcrumb" aria-label="Breadcrumb">
+        <a class="news-back-link" href="/berita"><span aria-hidden="true">←</span> SEMUA BERITA</a>
+        <span aria-hidden="true">/</span>
+        <span>ARTIKEL</span>
+      </nav>
       <div id="newsDetailLoading" class="news-loading news-detail-loading">Memuat berita...</div>
       <article id="newsArticle" class="news-article-detail" hidden>
         <header class="news-article-heading">
-          <div class="news-article-meta"><span id="articleCategory" class="news-category-badge"></span><time id="articleDate"></time></div>
+          <div class="news-article-meta">
+            <span id="articleCategory" class="news-category-badge"></span>
+            <time id="articleDate"></time>
+            <span class="news-meta-separator" aria-hidden="true">·</span>
+            <span id="articleReadingTime" class="news-reading-time"></span>
+          </div>
           <h1 id="articleTitle"></h1>
           <p id="articleExcerpt" class="news-article-excerpt"></p>
-          <div class="news-article-byline"><span>DITULIS OLEH <b id="articleAuthor"></b></span><span id="articleViews"></span></div>
+          <div class="news-article-byline">
+            <span id="articleAuthorInitial" class="news-author-avatar" aria-hidden="true">IFL</span>
+            <span class="news-article-author"><small>DITULIS OLEH</small><b id="articleAuthor"></b></span>
+            <span class="news-byline-divider" aria-hidden="true"></span>
+            <span id="articleViews" class="news-article-views"></span>
+          </div>
         </header>
         <figure class="news-article-cover" id="articleCoverWrap" hidden><img id="articleThumbnail" alt=""></figure>
         <div id="articleContent" class="news-article-content"></div>
@@ -57,12 +71,15 @@
           <div id="articleGallery" class="news-gallery-grid"></div>
         </section>
         <section class="news-share-bar" aria-label="Bagikan berita">
-          <b>BAGIKAN BERITA</b>
-          <div>
-            <a id="shareWhatsApp" target="_blank" rel="noopener noreferrer">WHATSAPP ↗</a>
-            <a id="shareFacebook" target="_blank" rel="noopener noreferrer">FACEBOOK ↗</a>
-            <a id="shareX" target="_blank" rel="noopener noreferrer">X ↗</a>
-            <button id="shareCopy" type="button">SALIN LINK</button>
+          <div class="news-share-copy">
+            <small>SEBARKAN CERITANYA</small>
+            <b>Bagikan berita ini</b>
+          </div>
+          <div class="news-share-actions">
+            <a id="shareWhatsApp" target="_blank" rel="noopener noreferrer">WhatsApp <span aria-hidden="true">↗</span></a>
+            <a id="shareFacebook" target="_blank" rel="noopener noreferrer">Facebook <span aria-hidden="true">↗</span></a>
+            <a id="shareX" target="_blank" rel="noopener noreferrer">X <span aria-hidden="true">↗</span></a>
+            <button id="shareCopy" type="button">Salin tautan</button>
           </div>
           <span id="shareMessage" role="status"></span>
         </section>
@@ -77,6 +94,6 @@
       <p>BERITA RESMI IAIN FUTSAL LEAGUE</p>
       <a href="/berita">KEMBALI KE BERITA ↗</a>
     </footer>
-    <script src="/news.js?v=2" defer></script>
+    <script src="/news.js?v=3" defer></script>
   </body>
 </html>

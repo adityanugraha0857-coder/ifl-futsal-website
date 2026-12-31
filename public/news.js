@@ -103,8 +103,13 @@
     $('#articleDate').dateTime = article.published_at || '';
     $('#articleTitle').textContent = article.title;
     $('#articleExcerpt').textContent = article.excerpt || '';
-    $('#articleAuthor').textContent = article.author;
+    const author = String(article.author || 'Redaksi IFL Event').replace(/^by\s+/i, '').trim();
+    $('#articleAuthor').textContent = author;
+    $('#articleAuthorInitial').textContent = author.split(/\s+/).slice(0, 2)
+      .map(name => name[0] || '').join('').toLocaleUpperCase('id-ID') || 'IFL';
     $('#articleViews').textContent = `${Number(article.views) || 0} PEMBACA`;
+    const wordCount = String(article.content || '').trim().split(/\s+/).filter(Boolean).length;
+    $('#articleReadingTime').textContent = `${Math.max(1, Math.ceil(wordCount / 200))} MENIT BACA`;
     if (article.thumbnail) {
       $('#articleThumbnail').src = imageUrl(article.thumbnail);
       $('#articleThumbnail').alt = article.title;
