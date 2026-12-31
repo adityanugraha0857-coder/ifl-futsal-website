@@ -24,6 +24,7 @@
   let matches = [];
   let participants = [];
   let leaderboard = {};
+  let standings = {};
   let selectedCategory = '';
   let selectedDate = 'all';
 
@@ -216,10 +217,51 @@
     $$('.team-logo').forEach(image => image.addEventListener('error', () => image.hidden = true, { once: true }));
     renderParticipants();
     renderLeaderboard();
+    renderStandings();
+  }
+  function renderStandings() {
+    const published = standings[selectedCategory] || [];
+    const league = published.find(group => group.name === 'Liga');
+    const rows = league?.teams || [];
+    const table = rows.length ? `<div class="league-table-wrap"><table class="league-table">
+      <thead><tr><th>POS</th><th>TIM</th><th>MAIN</th><th>M</th><th>S</th><th>K</th><th>GM</th><th>GK</th><th>SG</th><th>POIN</th></tr></thead>
+      <tbody>${rows.map((team, index) => `<tr>
+        <td><b>${index + 1}</b></td><th scope="row">${escapeHtml(team.team)}</th>
+        <td>${team.played}</td><td>${team.wins}</td><td>${team.draws}</td><td>${team.losses}</td>
+        <td>${team.goals_for}</td><td>${team.goals_against}</td><td>${team.goal_difference}</td><td><b>${team.points}</b></td>
+      </tr>`).join('')}</tbody>
+    </table></div>` : '<div class="empty-state">Klasemen belum tersedia. Admin belum mempublikasikannya atau belum ada hasil fase liga.</div>';
+    const knockout = matches.filter(match =>
+      match.event_category === selectedCategory && match.phase === 'knockout'
+    ).sort((a, b) => {
+      const roundA = a.bracket_round == null ? Number.MAX_SAFE_INTEGER : Number(a.bracket_round);
+      const roundB = b.bracket_round == null ? Number.MAX_SAFE_INTEGER : Number(b.bracket_round);
+      return roundA - roundB ||
+        Number(a.bracket_position || 0) - Number(b.bracket_position || 0) ||
+        (a.match_date + a.match_time).localeCompare(b.match_date + b.match_time);
+    });
+    const rounds = new Map();
+    knockout.forEach(match => {
+      const round = String(match.round_name || 'Babak Gugur').trim() || 'Babak Gugur';
+      if (!rounds.has(round)) rounds.set(round, []);
+      rounds.get(round).push(match);
+    });
+    const bracket = knockout.length ? `<section class="event-bracket"><h3>BAGAN BABAK GUGUR</h3>
+      <div class="event-bracket-rounds">${[...rounds.entries()].map(([round, fixtures]) => `
+        <section class="event-bracket-round"><h4>${escapeHtml(round)}</h4>${fixtures.map(match => {
+          const score = match.home_score == null || match.away_score == null
+            ? 'VS' : `${Number(match.home_score)} : ${Number(match.away_score)}`;
+          return `<article class="event-bracket-match">
+            <div><span>${escapeHtml(match.home_team)}</span><b>${score}</b></div>
+            <div><span>${escapeHtml(match.away_team)}</span><small>${escapeHtml(match.status || 'Terjadwal')}</small></div>
+          </article>`;
+        }).join('')}</section>`).join('')}</div>
+    </section>` : '<section class="event-bracket"><h3>BAGAN BABAK GUGUR</h3><div class="empty-state">Bagan pertandingan belum tersedia pada kategori ini.</div></section>';
+    $('#standingsContent').innerHTML = `${table}${bracket}`;
   }
   function renderCategories() {
     const buttons = eventCategories.map(category => `<button class="filter${category === selectedCategory ? ' active' : ''}" type="button" data-category="${escapeHtml(category)}">${escapeHtml(category)}</button>`).join('');
-    ['#eventCategoryFilters', '#participantCategoryFilters', '#leaderboardCategoryFilters']
+    ['#eventCategoryFilters', '#participantCategoryFilters', '#leaderboardCategoryFilters', '#standingsCategoryFilters']
       .forEach(selector => {
         $(selector).innerHTML = buttons;
         $(selector).hidden = !eventCategories.length;
@@ -386,6 +428,7 @@
       matches = data.matches || [];
       participants = data.participants || [];
       leaderboard = data.leaderboard || {};
+      standings = data.standings || {};
       $('#eventType').textContent = event.category || 'TURNAMEN';
       $('#eventTitle').textContent = event.title;
       $('#eventDescription').textContent = event.description || 'Ikuti jadwal dan hasil pertandingan resmi pada event ini.';

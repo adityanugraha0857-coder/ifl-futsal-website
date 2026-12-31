@@ -4,7 +4,7 @@
   const $$ = s => [...document.querySelectorAll(s)];
   const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtDate = v => { if(!v) return '—'; const d=new Date(`${v}T00:00:00`); return Number.isNaN(d.getTime())?v:new Intl.DateTimeFormat('id-ID',{day:'2-digit',month:'short',year:'numeric'}).format(d); };
-  const state = { events: [], matches: [], sponsors: [], news: [], newsCategories: [], selectedNewsId: null, team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], settings: {}, voting: {}, username: '', registrationLineups: {}, approvedTeamSearch: '', approvedPlayerSearch: '', selectedApprovedTeamId: null };
+  const state = { events: [], matches: [], sponsors: [], news: [], newsCategories: [], selectedNewsId: null, team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], standings: {}, settings: {}, voting: {}, username: '', registrationLineups: {}, approvedTeamSearch: '', approvedPlayerSearch: '', selectedApprovedTeamId: null };
   const matchFilters = { event: 'all', category: 'all', date: 'all' };
   const logoPreviewUrls = { home: '', away: '' };
   let newsThumbnailPreviewUrl = '';
@@ -246,7 +246,39 @@
       newsCategories:news.categories||[]
     });
     state.registrationLineups={};
-    renderTables(); renderSponsors(); renderNews(); renderTeamPlayers(); renderTeamAccounts(); renderVoting(); fillSettings(); fillEventOptions(); fillAdminEventTeamRegistrationOptions();
+    renderTables(); renderSponsors(); renderNews(); renderTeamPlayers(); renderTeamAccounts(); renderVoting(); fillSettings(); fillEventOptions(); fillAdminEventTeamRegistrationOptions(); fillStandingsAdminOptions();
+  }
+  function fillStandingsAdminOptions() {
+    const eventSelect=$('#standingsEvent');
+    const selectedEvent=state.events.some(event=>event.id===Number(eventSelect.value))
+      ?eventSelect.value:String(state.events[0]?.id||'');
+    eventSelect.innerHTML='<option value="">Pilih event</option>'+state.events.map(event=>
+      `<option value="${event.id}">${escapeHtml(event.title)}</option>`).join('');
+    eventSelect.value=selectedEvent;
+    const event=state.events.find(item=>item.id===Number(eventSelect.value));
+    const categories=event?.categories||[];
+    const categorySelect=$('#standingsCategory');
+    const selectedCategory=categories.includes(categorySelect.value)?categorySelect.value:categories[0]||'';
+    categorySelect.innerHTML=categories.map(category=>
+      `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('');
+    categorySelect.value=selectedCategory;
+    categorySelect.disabled=!categories.length;
+    renderStandingsAdminPreview();
+  }
+  function renderStandingsAdminPreview() {
+    const eventId=Number($('#standingsEvent').value);
+    const category=$('#standingsCategory').value;
+    const config=state.competition_configs.find(item=>
+      Number(item.event_id)===eventId&&item.event_category===category);
+    const published=config?.standings_status==='published';
+    $('#standingsAdminStatus').textContent=category
+      ?`Status saat ini: ${published?'Dipublikasikan':'Draf'} · ${category}`
+      :'Tambahkan event dengan kategori pertandingan untuk mengelola klasemen.';
+    const teams=state.standings?.[eventId]?.[category]?.[0]?.teams||[];
+    $('#standingsAdminPreview').innerHTML=teams.length?`
+      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>POS</th><th>TIM</th><th>MAIN</th><th>MENANG</th><th>SERI</th><th>KALAH</th><th>SG</th><th>POIN</th></tr></thead>
+      <tbody>${teams.map((team,index)=>`<tr><td>${index+1}</td><td><b>${escapeHtml(team.team)}</b></td><td>${team.played}</td><td>${team.wins}</td><td>${team.draws}</td><td>${team.losses}</td><td>${team.goal_difference}</td><td><b>${team.points}</b></td></tr>`).join('')}</tbody></table></div>`
+      :'<p class="password-hint">Belum ada hasil fase grup/liga untuk ditampilkan.</p>';
   }
   function fillAdminEventTeamRegistrationOptions() {
     $('#adminRegistrationEvent').innerHTML='<option value="">Pilih event</option>'+state.events.map(event =>
@@ -1135,6 +1167,36 @@
   });
   $('#logoutBtn').addEventListener('click',async()=>{try{await api('/api/logout',{method:'POST'});}catch{} showLogin('Anda sudah keluar.');});
   $$('.admin-tab').forEach(b=>b.addEventListener('click',()=>activatePanel(b.dataset.panel)));
+  $('#standingsEvent').addEventListener('change',fillStandingsAdminOptions);
+  $('#standingsCategory').addEventListener('change',renderStandingsAdminPreview);
+  $('#standingsAdminControls').addEventListener('click',async event=>{
+    const button=event.target.closest('[data-standings-status]');
+    if(!button) return;
+    const eventId=Number($('#standingsEvent').value);
+    const category=$('#standingsCategory').value;
+    if(!eventId||!category) {
+      msg('#standingsAdminMessage','Pilih event dan kategori terlebih dahulu.',true);
+      return;
+    }
+    const status=button.dataset.standingsStatus;
+    const buttons=$$('#standingsAdminControls [data-standings-status]');
+    buttons.forEach(item=>item.disabled=true);
+    msg('#standingsAdminMessage',status==='published'?'Mempublikasikan klasemen...':'Menyimpan klasemen sebagai draf...');
+    try {
+      await api('/api/admin/standings',{
+        method:'PUT',
+        body:json({event_id:eventId,event_category:category,status})
+      });
+      await refreshData();
+      msg('#standingsAdminMessage',status==='published'
+        ?'Klasemen berhasil dipublikasikan pada halaman event.'
+        :'Klasemen tersimpan sebagai draf dan tidak ditampilkan pada halaman event.');
+    } catch(error) {
+      msg('#standingsAdminMessage',error.message,true);
+    } finally {
+      buttons.forEach(item=>item.disabled=false);
+    }
+  });
   $('#teamAccountCreateForm').addEventListener('submit',async event=>{
     event.preventDefault();
     const form=event.currentTarget;

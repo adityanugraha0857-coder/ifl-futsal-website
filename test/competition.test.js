@@ -58,6 +58,20 @@ test('combines league-format fixtures into one table and ranks the special forma
   assert.deepEqual(selectQualifiers(groups, 'student_24').map(team => team.team), groups[0].teams.map(team => team.team));
 });
 
+test('combines all group and league phase results into one league table', () => {
+  const [league] = buildGroupStandings([
+    { phase: 'group', group_name: 'A', home_team: 'Alpha', away_team: 'Beta', home_score: 2, away_score: 0, status: 'Selesai' },
+    { phase: 'league', group_name: '', home_team: 'Beta', away_team: 'Gamma', home_score: 1, away_score: 0, status: 'Selesai' },
+    { phase: 'knockout', group_name: '', home_team: 'Alpha', away_team: 'Gamma', home_score: 8, away_score: 0, status: 'Selesai' }
+  ], { unified: true });
+  assert.equal(league.name, 'Liga');
+  assert.deepEqual(league.teams.map(team => [team.team, team.played, team.points]), [
+    ['Alpha', 1, 3],
+    ['Beta', 2, 3],
+    ['Gamma', 1, 0]
+  ]);
+});
+
 test('selects group winners, both top teams, or a configured number of best runners-up', () => {
   const groups = buildGroupStandings([
     { phase: 'group', group_name: 'A', home_team: 'A1', away_team: 'A2', home_score: 2, away_score: 0, status: 'Selesai' },

@@ -284,6 +284,7 @@ db.exec(`
     qualification_mode TEXT NOT NULL DEFAULT 'group_winners',
     best_runner_up_count INTEGER NOT NULL DEFAULT 0,
     group_stage_confirmed INTEGER NOT NULL DEFAULT 0,
+    standings_status TEXT NOT NULL DEFAULT 'draft',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY(event_id, event_category),
     FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE
@@ -682,6 +683,9 @@ if (!competitionConfigColumns.has('competition_format')) {
 }
 if (!competitionConfigColumns.has('group_stage_confirmed')) {
   db.exec('ALTER TABLE competition_configs ADD COLUMN group_stage_confirmed INTEGER NOT NULL DEFAULT 0');
+}
+if (!competitionConfigColumns.has('standings_status')) {
+  db.exec("ALTER TABLE competition_configs ADD COLUMN standings_status TEXT NOT NULL DEFAULT 'draft'");
 }
 const eventColumns = new Set(db.pragma('table_info(events)').map(column => column.name));
 if (!eventColumns.has('categories')) db.exec("ALTER TABLE events ADD COLUMN categories TEXT NOT NULL DEFAULT '[]'");
@@ -1812,14 +1816,14 @@ app.get('/api/public/events/:id', (req, res) => {
   res.set('Cache-Control', 'no-store');
   const participants = getPublicParticipants(id);
   const matches = getPublicMatches(id);
-  const categories = [...new Set(matches.filter(match => match.phase === 'group').map(match => match.event_category))];
-  const standings = Object.fromEntries(categories.map(category => [
-    category,
-    buildCompetitionStandings(
-      matches.filter(match => match.event_category === category),
-      getCompetitionConfig(id, category)
-    )
-  ]));
+  const standings = Object.fromEntries(parseCategories(event.categories)
+    .filter(category => getCompetitionConfig(id, category)?.standings_status === 'published')
+    .map(category => [
+      category,
+      buildGroupStandings(matches.filter(match =>
+        match.event_category === category && (match.phase === 'group' || match.phase === 'league')
+      ), { unified: true })
+    ]));
   const leaderboard = Object.fromEntries(parseCategories(event.categories).map(category => {
     const rows = db.prepare(`SELECT ms.player_name AS name,NULLIF(ms.jersey_number,0) AS number,
       MAX(COALESCE(et.team_name,CASE ms.team_side WHEN 'home' THEN m.home_team ELSE m.away_team END)) AS team,
@@ -3997,6 +4001,12 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
   const settings = Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(x => [x.key, x.value]));
   const sponsors = db.prepare('SELECT id,name,role,logo_name,link_url FROM sponsors ORDER BY id').all();
   const competition_configs = db.prepare('SELECT * FROM competition_configs ORDER BY event_id,event_category').all();
+  const standings = Object.fromEntries(events.map(event => [event.id, Object.fromEntries(
+    event.categories.map(category => [category, buildGroupStandings(matches.filter(match =>
+      match.event_id === event.id && match.event_category === category &&
+      (match.phase === 'group' || match.phase === 'league')
+    ), { unified: true })])
+  )]));
   const participant_registrations = db.prepare(`SELECT r.*,e.title AS event_title
     FROM participant_registrations r JOIN events e ON e.id=r.event_id
     WHERE r.status IN ('pending','approved')
@@ -4049,8 +4059,25 @@ app.get('/api/admin/data', requireAdmin, (req, res) => {
   });
   res.json({
     events, matches, event_teams: event_teams_with_rosters, settings,
-    sponsors, competition_configs, participant_registrations, username: req.session.username
+    sponsors, competition_configs, standings, participant_registrations, username: req.session.username
   });
+});
+
+app.put('/api/admin/standings', requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const eventId = Number(body.event_id);
+  const category = validEventCategory(eventId, body.event_category);
+  const status = cleanText(body.status, 20);
+  if (!Number.isInteger(eventId) || eventId < 1 || !category) {
+    return apiError(res, 'Event dan kategori wajib dipilih.');
+  }
+  if (!['draft', 'published'].includes(status)) {
+    return apiError(res, 'Status klasemen tidak valid.');
+  }
+  db.prepare(`INSERT INTO competition_configs(event_id,event_category,standings_status)
+    VALUES(?,?,?) ON CONFLICT(event_id,event_category) DO UPDATE SET
+    standings_status=excluded.standings_status`).run(eventId, category, status);
+  res.json({ ok: true, event_id: eventId, event_category: category, status });
 });
 
 app.put('/api/admin/competition-settings', requireAdmin, (req, res) => {

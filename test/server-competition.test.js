@@ -345,7 +345,24 @@ test('stores group results, creates a bracket, and advances winners automaticall
     assert.equal(confirmed.generated, true);
 
     let data = await request(`/api/public/events/${event.id}`);
-    assert.equal(data.standings.Open.find(group => group.name === 'A').teams[0].team, 'A1');
+    assert.equal(Object.hasOwn(data.standings, 'Open'), false);
+    await request('/api/admin/standings', {
+      method: 'PUT',
+      body: JSON.stringify({ event_id: event.id, event_category: 'Open', status: 'published' })
+    });
+    data = await request(`/api/public/events/${event.id}`);
+    assert.equal(data.standings.Open[0].name, 'Liga');
+    assert.equal(data.standings.Open[0].teams[0].team, 'A1');
+    await request('/api/admin/standings', {
+      method: 'PUT',
+      body: JSON.stringify({ event_id: event.id, event_category: 'Open', status: 'draft' })
+    });
+    data = await request(`/api/public/events/${event.id}`);
+    assert.equal(Object.hasOwn(data.standings, 'Open'), false);
+    await request('/api/admin/standings', {
+      method: 'PUT',
+      body: JSON.stringify({ event_id: event.id, event_category: 'Open', status: 'published' })
+    });
     let bracket = data.matches.filter(match => match.generated_bracket);
     assert.equal(bracket.length, 3);
     const semifinals = bracket.filter(match => match.bracket_round === 1);
@@ -448,6 +465,10 @@ test('stores group results, creates a bracket, and advances winners automaticall
     }
     const studentBracketResult = await setFormat('Pelajar', 'student_24', true);
     assert.equal(studentBracketResult.generated, true);
+    await request('/api/admin/standings', {
+      method: 'PUT',
+      body: JSON.stringify({ event_id: formatEvent.id, event_category: 'Pelajar', status: 'published' })
+    });
     data = await request(`/api/public/events/${formatEvent.id}`);
     assert.equal(data.standings.Pelajar.length, 1);
     assert.equal(data.standings.Pelajar[0].name, 'Liga');
@@ -477,6 +498,10 @@ test('stores group results, creates a bracket, and advances winners automaticall
     }
     const shieldBracketResult = await setFormat('Community Shield', 'community_shield', true);
     assert.equal(shieldBracketResult.generated, true);
+    await request('/api/admin/standings', {
+      method: 'PUT',
+      body: JSON.stringify({ event_id: formatEvent.id, event_category: 'Community Shield', status: 'published' })
+    });
     data = await request(`/api/public/events/${formatEvent.id}`);
     assert.equal(data.standings['Community Shield'][0].teams.length, 8);
     const shieldBracket = data.matches.filter(match => match.generated_bracket && match.event_category === 'Community Shield');
@@ -512,9 +537,15 @@ test('stores group results, creates a bracket, and advances winners automaticall
     });
     assert.ok(blankGroupMatch.id);
     const blankGroupData = await request(`/api/public/events/${blankGroupEvent.id}`);
-    assert.equal(blankGroupData.standings.Open.length, 1);
-    assert.equal(blankGroupData.standings.Open[0].name, 'Liga');
-    assert.deepEqual(blankGroupData.standings.Open[0].teams.map(team => team.team), ['Tim Satu', 'Tim Dua']);
+    assert.equal(Object.hasOwn(blankGroupData.standings, 'Open'), false);
+    await request('/api/admin/standings', {
+      method: 'PUT',
+      body: JSON.stringify({ event_id: blankGroupEvent.id, event_category: 'Open', status: 'published' })
+    });
+    const publishedBlankGroupData = await request(`/api/public/events/${blankGroupEvent.id}`);
+    assert.equal(publishedBlankGroupData.standings.Open.length, 1);
+    assert.equal(publishedBlankGroupData.standings.Open[0].name, 'Liga');
+    assert.deepEqual(publishedBlankGroupData.standings.Open[0].teams.map(team => team.team), ['Tim Satu', 'Tim Dua']);
 
     const rosterEvent = await request('/api/admin/events', {
       method: 'POST',
