@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="id">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="IFL Event"><meta name="robots" content="noindex,nofollow">
-  <title>Admin Panel — IFL Event</title><link rel="shortcut icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="64x64" href="/assets/ifl-event-icon-64.png"><link rel="apple-touch-icon" sizes="180x180" href="/assets/ifl-event-icon-180.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/rosters.css?v=6"><link rel="stylesheet" href="/admin.css?v=20"><link rel="stylesheet" href="/player-pass.css?v=8"><script src="/image-processing.js" defer></script><script src="/admin.js?v=35" defer></script><script src="/admin-pass.js?v=6" defer></script>
+  <title>Admin Panel — IFL Event</title><link rel="shortcut icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="64x64" href="/assets/ifl-event-icon-64.png"><link rel="apple-touch-icon" sizes="180x180" href="/assets/ifl-event-icon-180.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800;900&display=swap" rel="stylesheet">  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/rosters.css?v=6"><link rel="stylesheet" href="/admin.css?v=22"><link rel="stylesheet" href="/player-pass.css?v=8"><script src="/image-processing.js" defer></script><script src="/playoff.js?v=3" defer></script><script src="/admin.js?v=39" defer></script><script src="/admin-pass.js?v=6" defer></script>
   <link rel="manifest" href="/manifest.json">
   <script src="/pwa.js" defer></script>
 </head>
@@ -233,8 +233,9 @@
             <p class="form-message" id="standingsAdminMessage" role="status"></p>
           </div>
           <div id="standingsAdminPreview"></div>
+          <div id="playoffFixtureSetup"></div>
         </div>
-        <div class="admin-card"><h2 id="matchFormTitle">Tambah pertandingan</h2><form id="matchForm"><input type="hidden" id="matchId">
+        <div class="admin-card">        <h2 id="matchFormTitle">Tambah pertandingan</h2><p class="password-hint" id="matchEditContext">Pilih pertandingan pada daftar fase Playoff atau Knockout di atas untuk mengatur jadwal, skor, dan pencetak gol.</p><form id="matchForm"><input type="hidden" id="matchId">
           <div class="admin-form-grid">
             <div class="form-field full"><label for="matchEvent">EVENT TERKAIT</label><select id="matchEvent"><option value="">Tanpa event khusus</option></select></div>
             <div class="form-field full"><label for="matchCategory">KATEGORI EVENT</label><select id="matchCategory"><option value="">Pilih event terlebih dahulu</option></select></div>
@@ -273,10 +274,10 @@
             <div class="form-field"><label for="homePenaltyScore">SKOR PENALTI HOME</label><input id="homePenaltyScore" type="number" min="0" max="99" placeholder="Jika skor gugur imbang"></div>
             <div class="form-field"><label for="awayPenaltyScore">SKOR PENALTI AWAY</label><input id="awayPenaltyScore" type="number" min="0" max="99" placeholder="Jika skor gugur imbang"></div>
             <div class="form-field"><label for="matchStatus">STATUS</label><select id="matchStatus"><option>Terjadwal</option><option>Selesai</option><option>Ditunda</option><option>Dibatalkan</option></select></div>
-            <div class="form-field"><label for="matchPhase">FASE PERTANDINGAN</label><select id="matchPhase"><option value="other">Lainnya / tidak masuk klasemen</option><option value="group">Fase grup</option><option value="league">Fase liga</option><option value="knockout">Babak gugur</option></select></div>
-            <div class="form-field"><label for="matchRound">BABAK / GRUP</label><input id="matchRound" maxlength="100" placeholder="Penyisihan Grup A"></div>
+            <div class="form-field"><label for="matchPhase">FASE PERTANDINGAN</label><select id="matchPhase"><option value="other">Lainnya / tidak masuk klasemen</option><option value="group">Fase grup</option><option value="league">Fase liga</option><option value="playoff">Fase playoff</option><option value="knockout">Fase knockout</option></select></div>
+            <div class="form-field"><label for="matchRound">BABAK / GRUP</label><input id="matchRound" list="matchRoundOptions" maxlength="100" placeholder="Playoff, Semifinal, Perebutan Juara 3"><datalist id="matchRoundOptions"><option value="Playoff"><option value="Babak 16 Besar"><option value="Perempat Final"><option value="Semifinal"><option value="Perebutan Juara 3"><option value="Final"></datalist></div>
             <div class="form-field full"><label for="matchVenue">LAPANGAN / LOKASI</label><input id="matchVenue" maxlength="160" placeholder="GOR ..."></div>
-          </div><p class="password-hint" id="generatedMatchNote" hidden>Pertandingan ini bagian dari bagan otomatis. Peserta dan fase diisi sistem; atur tanggal, lokasi, skor, dan penalti di sini. Skor imbang pada babak gugur harus diputuskan dengan adu penalti.</p><button class="admin-btn" type="submit">SIMPAN PERTANDINGAN ↗</button> <button class="admin-btn secondary" id="cancelMatchEdit" type="button" hidden>BATAL EDIT</button><p class="form-message" id="matchMessage" role="status"></p>
+          </div><p class="password-hint" id="matchStageNote">Pilih fase playoff atau knockout untuk memasukkan dan mengedit hasil babak gugur. Gunakan “Perebutan Juara 3” sebagai babak untuk pertandingan juara ketiga.</p><p class="password-hint" id="generatedMatchNote" hidden>Pertandingan ini bagian dari bagan otomatis. Peserta dan fase diisi sistem; atur tanggal, lokasi, skor, dan penalti di sini. Skor imbang pada babak gugur harus diputuskan dengan adu penalti.</p><button class="admin-btn" type="submit">SIMPAN PERTANDINGAN ↗</button> <button class="admin-btn secondary" id="cancelMatchEdit" type="button" hidden>BATAL EDIT</button><p class="form-message" id="matchMessage" role="status"></p>
         </form></div>
         <div class="admin-card"><h2>Jadwal & hasil</h2>
           <p class="password-hint">Ekspor catatan pertandingan dan kartu ke Excel. Setiap tanggal pertandingan dibuat pada sheet terpisah.</p>
@@ -289,6 +290,7 @@
             </div>
             <div class="admin-match-filter-group"><b>EVENT</b><nav id="matchEventNav" aria-label="Filter event"></nav></div>
             <div class="admin-match-filter-group"><b>KATEGORI</b><nav id="matchCategoryNav" aria-label="Filter kategori"></nav></div>
+            <div class="admin-match-filter-group"><b>FASE</b><nav id="matchStageNav" aria-label="Filter fase pertandingan"></nav></div>
             <div class="admin-match-filter-group"><b>TANGGAL</b><nav id="matchDateNav" aria-label="Filter tanggal"></nav></div>
           </div>
           <p class="password-hint" id="matchFilterSummary" aria-live="polite"></p>

@@ -5,7 +5,7 @@
   const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmtDate = v => { if(!v) return '—'; const d=new Date(`${v}T00:00:00`); return Number.isNaN(d.getTime())?v:new Intl.DateTimeFormat('id-ID',{day:'2-digit',month:'short',year:'numeric'}).format(d); };
   const state = { events: [], matches: [], sponsors: [], news: [], newsCategories: [], selectedNewsId: null, team_players: [], teams: [], teamSearch: '', playerSearch: '', selectedTeamId: null, selectedVotingVoterId: null, event_teams: [], participant_registrations: [], competition_configs: [], standings: {}, settings: {}, voting: {}, username: '', registrationLineups: {}, approvedTeamSearch: '', approvedPlayerSearch: '', selectedApprovedTeamId: null };
-  const matchFilters = { event: 'all', category: 'all', date: 'all' };
+  const matchFilters = { event: 'all', category: 'all', stage: 'all', date: 'all' };
   const logoPreviewUrls = { home: '', away: '' };
   let newsThumbnailPreviewUrl = '';
   let eventCategoryBirthYearMinimums = {};
@@ -268,6 +268,7 @@
   function renderStandingsAdminPreview() {
     const eventId=Number($('#standingsEvent').value);
     const category=$('#standingsCategory').value;
+    const event=state.events.find(item=>item.id===eventId);
     const config=state.competition_configs.find(item=>
       Number(item.event_id)===eventId&&item.event_category===category);
     const published=config?.standings_status==='published';
@@ -279,6 +280,59 @@
       <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>POS</th><th>TIM</th><th>MAIN</th><th>MENANG</th><th>SERI</th><th>KALAH</th><th>GM</th><th>GK</th><th>SG</th><th>POIN</th></tr></thead>
       <tbody>${teams.map((team,index)=>`<tr><td>${index+1}</td><td><b>${escapeHtml(team.team)}</b></td><td>${team.played}</td><td>${team.wins}</td><td>${team.draws}</td><td>${team.losses}</td><td>${team.goals_for}</td><td>${team.goals_against}</td><td>${team.goal_difference}</td><td><b>${team.points}</b></td></tr>`).join('')}</tbody></table></div>`
       :'<p class="password-hint">Belum ada hasil fase grup/liga untuk ditampilkan.</p>';
+    renderPlayoffFixtureSetup(event,category,teams);
+  }
+  function renderPlayoffFixtureSetup(event,category,teams) {
+    const container=$('#playoffFixtureSetup');
+    if(!event||!IFLPlayoff.normalizeName(event.title).includes('iflstudentseries7')) {
+      container.innerHTML='';
+      return;
+    }
+    const plan=IFLPlayoff.buildPlayoffPlan(category,teams);
+    if(!plan) {
+      container.innerHTML='';
+      return;
+    }
+    const total=plan.fixtures.length+plan.knockoutRounds.reduce((count,round)=>count+round.fixtures.length,0)+
+      (plan.knockoutRounds.length?1:0);
+    const matches=state.matches.filter(match=>
+      Number(match.event_id)===event.id&&match.event_category===category&&match.phase==='knockout'&&
+      (match.generated_bracket||Number(match.bracket_round)===0)
+    ).sort((first,second)=>
+      Number(first.bracket_round)-Number(second.bracket_round)||
+      Number(first.bracket_position)-Number(second.bracket_position)||
+      first.id-second.id
+    );
+    const playoffMatches=matches.filter(match=>
+      Number(match.bracket_round)===0||normalizeMatchRound(match.round_name).startsWith('playoff')
+    );
+    const knockoutMatches=matches.filter(match=>!playoffMatches.includes(match));
+    const renderRows=items=>items.length?items.map(match=>{
+      const score=match.home_score==null||match.away_score==null
+        ?'VS':`${Number(match.home_score)} : ${Number(match.away_score)}`;
+      const penalties=match.home_penalty_score==null||match.away_penalty_score==null
+        ?'':`<small>Penalti ${Number(match.home_penalty_score)} : ${Number(match.away_penalty_score)}</small>`;
+      return `<tr>
+        <td><b>${escapeHtml(match.home_team)} vs ${escapeHtml(match.away_team)}</b><small>${escapeHtml(match.round_name||'')}</small></td>
+        <td>${escapeHtml(fmtDate(match.match_date))}<small>${escapeHtml(match.match_time||'Jam belum diatur')}</small></td>
+        <td><b>${score}</b>${penalties}</td>
+        <td>${escapeHtml(match.status||'Terjadwal')}</td>
+        <td><button class="mini-btn" type="button" data-edit-playoff-match="${match.id}">JADWAL / SKOR / GOL</button></td>
+      </tr>`;
+    }).join(''):'<tr><td colspan="5">Fixture belum disiapkan.</td></tr>';
+    const renderStage=(title,items)=>`<section class="admin-playoff-stage">
+      <h4>${title}<span>${items.length} pertandingan</span></h4>
+      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>PERTANDINGAN</th><th>TANGGAL / JAM</th><th>SKOR</th><th>STATUS</th><th>EDIT</th></tr></thead>
+      <tbody>${renderRows(items)}</tbody></table></div>
+    </section>`;
+    container.innerHTML=`<div class="admin-playoff-fixture-setup">
+      <h3>Kelola Playoff &amp; Knockout · ${escapeHtml(category)}</h3>
+      <p class="password-hint">${plan.warning?escapeHtml(plan.warning):`${matches.length} dari ${total} fixture siap dikelola. Nama tim dan peserta babak berikutnya mengikuti klasemen serta pemenang otomatis.`}</p>
+      <button class="admin-btn secondary" id="preparePlayoffMatches" type="button" ${plan.warning?'disabled':''}>SIAPKAN / PERBARUI FIXTURE ↗</button>
+      <p class="form-message" id="playoffFixtureMessage" role="status"></p>
+      ${renderStage('FASE PLAYOFF',playoffMatches)}
+      ${renderStage('FASE KNOCKOUT',knockoutMatches)}
+    </div>`;
   }
   function fillAdminEventTeamRegistrationOptions() {
     $('#adminRegistrationEvent').innerHTML='<option value="">Pilih event</option>'+state.events.map(event =>
@@ -833,6 +887,23 @@
         <div class="admin-roster-actions"><button class="mini-btn" type="button" data-edit-team-staff="${member.id}">EDIT</button><button class="mini-btn delete" type="button" data-delete-team-staff="${member.id}" data-member-name="${escapeHtml(member.name)}">HAPUS</button></div>
       </article>`).join(''):'<p class="password-hint">Tim ini belum memiliki pelatih atau ofisial.</p>';
   }
+  function normalizeMatchRound(value) {
+    return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase('id-ID').replace(/[^a-z0-9]+/g, '');
+  }
+  function getMatchStage(match) {
+    if (match.phase === 'knockout') {
+      return normalizeMatchRound(match.round_name).startsWith('playoff') ? 'playoff' : 'knockout';
+    }
+    return ['group', 'league'].includes(match.phase) ? match.phase : 'other';
+  }
+  function getMatchStageLabel(match) {
+    const stage = getMatchStage(match);
+    if (stage === 'playoff') return 'Fase playoff';
+    if (stage === 'knockout') return 'Fase knockout';
+    if (stage === 'group') return match.group_name ? `Grup ${match.group_name}` : 'Fase grup';
+    return stage === 'league' ? 'Fase liga' : 'Lainnya';
+  }
   function renderMatchTable() {
     const eventIds=[...new Set(state.matches.map(match=>match.event_id?String(match.event_id):'none'))]
       .sort((first,second)=>String(state.events.find(item=>String(item.id)===first)?.title||'Tanpa event').localeCompare(
@@ -848,24 +919,35 @@
     const categoryOptions=[{value:'all',label:'Semua kategori'},...categories.map(value=>({value,label:value}))];
     if(!categoryOptions.some(option=>option.value===matchFilters.category)) matchFilters.category='all';
     const byCategory=byEvent.filter(match=>matchFilters.category==='all'||match.event_category===matchFilters.category);
-    const dates=[...new Set(byCategory.map(match=>match.match_date).filter(Boolean))].sort();
+    const stageOptions=[
+      {value:'all',label:'Semua fase'},
+      {value:'playoff',label:'Playoff'},
+      {value:'knockout',label:'Knockout'},
+      {value:'group',label:'Grup'},
+      {value:'league',label:'Liga'},
+      {value:'other',label:'Lainnya'}
+    ];
+    if(!stageOptions.some(option=>option.value===matchFilters.stage)) matchFilters.stage='all';
+    const byStage=byCategory.filter(match=>matchFilters.stage==='all'||getMatchStage(match)===matchFilters.stage);
+    const dates=[...new Set(byStage.map(match=>match.match_date).filter(Boolean))].sort();
     const dateOptions=[{value:'all',label:'Semua tanggal'},...dates.map(value=>({value,label:fmtDate(value)}))];
     if(!dateOptions.some(option=>option.value===matchFilters.date)) matchFilters.date='all';
     for(const [type,options,selected] of [
       ['event',eventOptions,matchFilters.event],
       ['category',categoryOptions,matchFilters.category],
+      ['stage',stageOptions,matchFilters.stage],
       ['date',dateOptions,matchFilters.date]
     ]) {
       const nav=$(`#match${type[0].toUpperCase()+type.slice(1)}Nav`);
       nav.innerHTML=options.map(option=>`<button class="admin-match-filter-tab${option.value===selected?' active':''}" type="button" data-match-filter="${type}" data-filter-value="${escapeHtml(option.value)}" aria-pressed="${option.value===selected}">${escapeHtml(option.label)}</button>`).join('');
     }
     const teamQuery=$('#matchTeamSearch').value.trim().toLocaleLowerCase('id-ID');
-    const filtered=byCategory.filter(match=>
+    const filtered=byStage.filter(match=>
       (matchFilters.date==='all'||match.match_date===matchFilters.date) &&
       (!teamQuery||`${match.home_team} ${match.away_team}`.toLocaleLowerCase('id-ID').includes(teamQuery)))
       .sort((first,second)=>(first.match_date+first.match_time).localeCompare(second.match_date+second.match_time));
     $('#matchFilterSummary').textContent=`${filtered.length} pertandingan ditampilkan`;
-    $('#matchesTable').innerHTML=filtered.length ? filtered.map(m=>`<tr><td>${escapeHtml(fmtDate(m.match_date))}<br>${escapeHtml(m.match_time || '—')}</td><td><b>${escapeHtml(m.home_team)} vs ${escapeHtml(m.away_team)}</b><br><span style="color:#918978">${escapeHtml(m.event_title || m.round_name || 'Tanpa event')}${m.event_category?` · ${escapeHtml(m.event_category)}`:''}${m.phase==='group'?m.group_name?` · Grup ${escapeHtml(m.group_name)}`:' · Fase grup':m.phase==='league'?' · Fase liga':m.phase==='knockout'?' · Babak gugur':''}</span></td><td>${m.home_score==null?'—':Number(m.home_score)} : ${m.away_score==null?'—':Number(m.away_score)}${m.home_penalty_score==null?'':`<br><small>Penalti ${Number(m.home_penalty_score)} : ${Number(m.away_penalty_score)}</small>`}</td><td>${escapeHtml(m.status)}</td><td><div class="table-actions"><button class="mini-btn" data-edit-match="${m.id}">Edit</button>${m.generated_bracket?'':'<button class="mini-btn delete" data-delete-match="'+m.id+'">Hapus</button>'}</div></td></tr>`).join('') : `<tr><td colspan="5">${teamQuery?'Tidak ada pertandingan dengan nama tim yang cocok.':'Tidak ada pertandingan pada filter yang dipilih.'}</td></tr>`;
+    $('#matchesTable').innerHTML=filtered.length ? filtered.map(m=>`<tr><td>${escapeHtml(fmtDate(m.match_date))}<br>${escapeHtml(m.match_time || '—')}</td><td><b>${escapeHtml(m.home_team)} vs ${escapeHtml(m.away_team)}</b><br><span style="color:#918978">${escapeHtml(m.event_title || 'Tanpa event')}${m.event_category?` · ${escapeHtml(m.event_category)}`:''} · ${escapeHtml(getMatchStageLabel(m))}${m.round_name?` · ${escapeHtml(m.round_name)}`:''}</span></td><td>${m.home_score==null?'—':Number(m.home_score)} : ${m.away_score==null?'—':Number(m.away_score)}${m.home_penalty_score==null?'':`<br><small>Penalti ${Number(m.home_penalty_score)} : ${Number(m.away_penalty_score)}</small>`}</td><td>${escapeHtml(m.status)}</td><td><div class="table-actions"><button class="mini-btn" data-edit-match="${m.id}">Edit</button>${m.generated_bracket?'':'<button class="mini-btn delete" data-delete-match="'+m.id+'">Hapus</button>'}</div></td></tr>`).join('') : `<tr><td colspan="5">${teamQuery?'Tidak ada pertandingan dengan nama tim yang cocok.':'Tidak ada pertandingan pada filter yang dipilih.'}</td></tr>`;
   }
   function fillSettings() {
     const s=state.settings;
@@ -1119,6 +1201,7 @@
     fillCards('away');
     fillManOfMatch();
     $('#generatedMatchNote').hidden=true;
+    $('#matchEditContext').textContent='Pilih pertandingan pada daftar fase Playoff atau Knockout di atas untuk mengatur jadwal, skor, dan pencetak gol.';
     msg('#matchMessage','');
   }
   function showLogo(side, filename, selectedFile, canRemove=true) {
@@ -1144,10 +1227,12 @@
   }
   function editMatch(id) {
     const m=state.matches.find(x=>x.id===Number(id)); if(!m) return;
-    $('#matchId').value=m.id; fillEventOptions(m.event_id); fillMatchCategoryOptions(m.event_id,m.event_category); fillMatchTeamOptions(m.event_id,m.home_team,m.away_team,m.home_event_team_id,m.away_event_team_id); $('#matchDate').value=m.match_date; $('#matchTime').value=m.match_time||''; $('#homeScore').value=m.home_score??''; $('#awayScore').value=m.away_score??''; $('#homePenaltyScore').value=m.home_penalty_score??''; $('#awayPenaltyScore').value=m.away_penalty_score??''; $('#matchVenue').value=m.venue||''; $('#matchStatus').value=m.status||'Terjadwal'; $('#matchRound').value=m.round_name||''; $('#matchPhase').value=m.phase||'other';
+    const stage=m.phase==='knockout'&&normalizeMatchRound(m.round_name).startsWith('playoff')?'playoff':m.phase||'other';
+    $('#matchId').value=m.id; fillEventOptions(m.event_id); fillMatchCategoryOptions(m.event_id,m.event_category); fillMatchTeamOptions(m.event_id,m.home_team,m.away_team,m.home_event_team_id,m.away_event_team_id); $('#matchDate').value=m.match_date; $('#matchTime').value=m.match_time||''; $('#homeScore').value=m.home_score??''; $('#awayScore').value=m.away_score??''; $('#homePenaltyScore').value=m.home_penalty_score??''; $('#awayPenaltyScore').value=m.away_penalty_score??''; $('#matchVenue').value=m.venue||''; $('#matchStatus').value=m.status||'Terjadwal'; $('#matchRound').value=m.round_name||''; $('#matchPhase').value=stage;
     const generated=Boolean(m.generated_bracket);
     ['matchEvent','matchCategory','homeTeam','awayTeam','homeTeamSelect','awayTeamSelect','matchPhase','matchRound'].forEach(id=>{ $(`#${id}`).disabled=generated; });
     $('#generatedMatchNote').hidden=!generated;
+    $('#matchEditContext').textContent=`Mengedit ${m.round_name||'pertandingan'}: ${m.home_team} vs ${m.away_team}. Isi tanggal, jam, skor, dan pencetak gol; pemenang akan masuk ke babak selanjutnya setelah status selesai.`;
     updateTeamLogoPreview('home',m.home_team); updateTeamLogoPreview('away',m.away_team);
     fillScorers('home',m.scorers?.home||[]);
     fillScorers('away',m.scorers?.away||[]);
@@ -1169,6 +1254,36 @@
   $$('.admin-tab').forEach(b=>b.addEventListener('click',()=>activatePanel(b.dataset.panel)));
   $('#standingsEvent').addEventListener('change',fillStandingsAdminOptions);
   $('#standingsCategory').addEventListener('change',renderStandingsAdminPreview);
+  $('#playoffFixtureSetup').addEventListener('click',async event=>{
+    const editButton=event.target.closest('[data-edit-playoff-match]');
+    if(editButton) {
+      editMatch(editButton.dataset.editPlayoffMatch);
+      return;
+    }
+    const prepareButton=event.target.closest('#preparePlayoffMatches');
+    if(prepareButton) {
+      const eventId=Number($('#standingsEvent').value);
+      const category=$('#standingsCategory').value;
+      prepareButton.disabled=true;
+      msg('#playoffFixtureMessage','Menyiapkan pertandingan playoff dan knockout...');
+      try {
+        const result=await api(`/api/admin/events/${eventId}/prepare-playoff-matches`,{
+          method:'POST',
+          body:json({event_category:category})
+        });
+        await refreshData();
+        const message=result.created
+          ?`${result.created} pertandingan dibuat; ${result.existing} sudah tersedia. Gunakan tombol Edit pada daftar Playoff atau Knockout untuk mengatur jadwal dan hasil.`
+          :'Semua pertandingan sudah tersedia. Gunakan tombol Edit pada daftar Playoff atau Knockout untuk mengatur jadwal dan hasil.';
+        msg('#playoffFixtureMessage',message);
+      } catch(error) {
+        msg('#playoffFixtureMessage',error.message,true);
+        const currentButton=$('#preparePlayoffMatches');
+        if(currentButton) currentButton.disabled=false;
+      }
+      return;
+    }
+  });
   $('#standingsAdminControls').addEventListener('click',async event=>{
     const button=event.target.closest('[data-standings-status]');
     if(!button) return;
@@ -1389,7 +1504,9 @@
       cards={home:collectCards('home'),away:collectCards('away')};
     }
     catch(error) { msg('#matchMessage',error.message,true); return; }
-    const data={event_id:$('#matchEvent').value||null,event_category:$('#matchCategory').value,match_date:$('#matchDate').value,match_time:$('#matchTime').value,home_team:getMatchTeamName('home'),away_team:getMatchTeamName('away'),home_event_team_id:getMatchEventTeamId('home'),away_event_team_id:getMatchEventTeamId('away'),home_score:$('#homeScore').value,away_score:$('#awayScore').value,home_penalty_score:$('#homePenaltyScore').value,away_penalty_score:$('#awayPenaltyScore').value,venue:$('#matchVenue').value,status,round_name:$('#matchRound').value,phase:$('#matchPhase').value,group_name:'',scorers,cards,man_of_the_match_player_id:$('#matchManOfMatch').value||null};
+    const selectedPhase=$('#matchPhase').value;
+    const roundName=$('#matchRound').value.trim()||(selectedPhase==='playoff'?'Playoff':selectedPhase==='knockout'?'Babak Knockout':'');
+    const data={event_id:$('#matchEvent').value||null,event_category:$('#matchCategory').value,match_date:$('#matchDate').value,match_time:$('#matchTime').value,home_team:getMatchTeamName('home'),away_team:getMatchTeamName('away'),home_event_team_id:getMatchEventTeamId('home'),away_event_team_id:getMatchEventTeamId('away'),home_score:$('#homeScore').value,away_score:$('#awayScore').value,home_penalty_score:$('#homePenaltyScore').value,away_penalty_score:$('#awayPenaltyScore').value,venue:$('#matchVenue').value,status,round_name:roundName,phase:selectedPhase==='playoff'?'knockout':selectedPhase,group_name:'',scorers,cards,man_of_the_match_player_id:$('#matchManOfMatch').value||null};
     let savedId=id;
     try {
       const result=await api(id?`/api/admin/matches/${id}`:'/api/admin/matches',{method:id?'PUT':'POST',body:json(data)});
@@ -1425,8 +1542,8 @@
     if(!button) return;
     const type=button.dataset.matchFilter;
     matchFilters[type]=button.dataset.filterValue;
-    if(type==='event') { matchFilters.category='all'; matchFilters.date='all'; }
-    if(type==='category') matchFilters.date='all';
+    if(type==='event') { matchFilters.category='all'; matchFilters.stage='all'; matchFilters.date='all'; }
+    if(type==='category') { matchFilters.stage='all'; matchFilters.date='all'; }
     renderMatchTable();
   });
   $('#matchTeamSearch').addEventListener('input',()=>renderMatchTable());

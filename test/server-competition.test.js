@@ -411,6 +411,195 @@ test('stores group results, creates a bracket, and advances winners automaticall
     bracket = data.matches.filter(match => match.generated_bracket);
     assert.ok(bracket.every(match => match.home_score === null && match.away_score === null));
 
+    const studentEvent = await request('/api/admin/events', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'IFL Student Series 7 Test',
+        category: 'Turnamen',
+        categories: ['SMA'],
+        start_date: '2027-01-01',
+        end_date: '2027-01-01'
+      })
+    });
+    const smaTeamsForPlayoff = Array.from({ length: 16 }, (_, index) => `SMA Test ${index + 1}`);
+    for (let index = 0; index < 8; index++) {
+      await request('/api/admin/matches', {
+        method: 'POST',
+        body: JSON.stringify({
+          event_id: studentEvent.id,
+          event_category: 'SMA',
+          match_date: '2027-01-01',
+          home_team: smaTeamsForPlayoff[index],
+          away_team: smaTeamsForPlayoff[index + 8],
+          home_score: 1,
+          away_score: 0,
+          status: 'Selesai',
+          phase: 'league',
+          round_name: 'Liga'
+        })
+      });
+    }
+    const prepared = await request(`/api/admin/events/${studentEvent.id}/prepare-playoff-matches`, {
+      method: 'POST',
+      body: JSON.stringify({ event_category: 'SMA' })
+    });
+    assert.deepEqual(prepared, { ok: true, created: 12, existing: 0, total: 12 });
+    const preparedAgain = await request(`/api/admin/events/${studentEvent.id}/prepare-playoff-matches`, {
+      method: 'POST',
+      body: JSON.stringify({ event_category: 'SMA' })
+    });
+    assert.deepEqual(preparedAgain, { ok: true, created: 0, existing: 12, total: 12 });
+    let preparedMatches = (await request('/api/admin/data')).matches
+      .filter(match => match.event_id === studentEvent.id);
+    assert.equal(preparedMatches.filter(match => match.round_name === 'Playoff').length, 4);
+    assert.equal(preparedMatches.filter(match => match.round_name === 'Perebutan Juara 3').length, 1);
+    const saveKnockoutResult = async match => {
+      await request(`/api/admin/matches/${match.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          event_id: studentEvent.id,
+          event_category: 'SMA',
+          match_date: '2027-01-01',
+          home_team: match.home_team,
+          away_team: match.away_team,
+          home_score: 2,
+          away_score: 1,
+          status: 'Selesai',
+          phase: 'knockout',
+          round_name: match.round_name
+        })
+      });
+    };
+    for (const match of preparedMatches.filter(match => match.round_name === 'Playoff')) {
+      await saveKnockoutResult(match);
+    }
+    preparedMatches = (await request('/api/admin/data')).matches
+      .filter(match => match.event_id === studentEvent.id);
+    const quarterFinals = preparedMatches.filter(match => match.round_name === 'Perempat Final');
+    assert.ok(quarterFinals.every(match => !match.home_team.startsWith('Pemenang Playoff') &&
+      !match.away_team.startsWith('Pemenang Playoff')));
+    for (const match of quarterFinals) await saveKnockoutResult(match);
+    preparedMatches = (await request('/api/admin/data')).matches
+      .filter(match => match.event_id === studentEvent.id);
+    for (const match of preparedMatches.filter(match => match.round_name === 'Semifinal')) {
+      await saveKnockoutResult(match);
+    }
+    preparedMatches = (await request('/api/public/events/' + studentEvent.id)).matches;
+    assert.equal(preparedMatches.find(match => match.round_name === 'Playoff').home_score, 2);
+    assert.equal(preparedMatches.find(match => match.round_name === 'Perempat Final').away_score, 1);
+    const semiFinalOne = preparedMatches.find(match => match.round_name === 'Semifinal' && match.bracket_position === 1);
+    const thirdPlace = preparedMatches.find(match => match.round_name === 'Perebutan Juara 3');
+    assert.equal(thirdPlace.home_team, semiFinalOne.away_team);
+    assert.equal(thirdPlace.away_team, preparedMatches.find(match =>
+      match.round_name === 'Semifinal' && match.bracket_position === 2
+    ).away_team);
+
+    const sd12Event = await request('/api/admin/events', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'IFL Student Series 7 SD 1-2 Test',
+        category: 'Turnamen',
+        categories: ['SD 1-2'],
+        start_date: '2027-01-01',
+        end_date: '2027-01-02'
+      })
+    });
+    const sd12Teams = Array.from({ length: 16 }, (_, index) => `Team ${String(index + 1).padStart(2, '0')}`);
+    for (let index = 0; index < 8; index++) {
+      await request('/api/admin/matches', {
+        method: 'POST',
+        body: JSON.stringify({
+          event_id: sd12Event.id,
+          event_category: 'SD 1-2',
+          match_date: '2027-01-01',
+          home_team: sd12Teams[index],
+          away_team: sd12Teams[index + 8],
+          home_score: 1,
+          away_score: 0,
+          status: 'Selesai',
+          phase: 'group',
+          group_name: 'A',
+          round_name: 'GRUP A'
+        })
+      });
+    }
+    const sd12PlayoffIds = [];
+    for (let index = 0; index < 4; index++) {
+      const fixture = await request('/api/admin/matches', {
+        method: 'POST',
+        body: JSON.stringify({
+          event_id: sd12Event.id,
+          event_category: 'SD 1-2',
+          match_date: '2027-01-02',
+          match_time: `0${7 + Math.floor(index / 2)}:${index % 2 ? '30' : '00'}`,
+          home_team: sd12Teams[index + 4],
+          away_team: sd12Teams[11 - index],
+          status: 'Terjadwal',
+          round_name: 'Playoff',
+          phase: 'knockout'
+        })
+      });
+      sd12PlayoffIds.push(fixture.id);
+    }
+    const preparedSd12 = await request(`/api/admin/events/${sd12Event.id}/prepare-playoff-matches`, {
+      method: 'POST',
+      body: JSON.stringify({ event_category: 'SD 1-2' })
+    });
+    assert.deepEqual(preparedSd12, { ok: true, created: 8, existing: 4, total: 12 });
+    const sd12Bracket = (await request('/api/admin/data')).matches
+      .filter(match => match.event_id === sd12Event.id && match.phase === 'knockout');
+    assert.equal(sd12Bracket.length, 12);
+    assert.ok(sd12PlayoffIds.every(id =>
+      sd12Bracket.find(match => match.id === id)?.generated_bracket === 1
+    ));
+
+    const topscorerStudentEvent = await request('/api/admin/events', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'IFL Student Series 7 Tops Test',
+        category: 'Turnamen',
+        categories: ['SD 1-2'],
+        start_date: '2027-01-01',
+        end_date: '2027-01-01'
+      })
+    });
+    const topscorerFixtures = [
+      { phase: 'knockout', round: 'Playoff', name: 'Pencetak Playoff', team: 'Tim Playoff' },
+      { phase: 'knockout', round: 'Babak 16 Besar', name: 'Pencetak Lolos', team: 'Tim Pencetak Lolos' },
+      { phase: 'knockout', round: 'Perempat Final', name: 'Pencetak Perempat', team: 'Tim Perempat' },
+      { phase: 'knockout', round: 'Semifinal', name: 'Pencetak Semifinal', team: 'Tim Semifinal' },
+      { phase: 'knockout', round: 'Final', name: 'Pencetak Lolos', team: 'Tim Pencetak Lolos' },
+      { phase: 'knockout', round: 'Perebutan Juara 3', name: 'Pencetak Juara 3', team: 'Tim Juara 3' },
+      { phase: 'group', round: 'Grup A', name: 'Pencetak Grup', team: 'Tim Grup' },
+      { phase: 'league', round: 'Liga', name: 'Pencetak Liga', team: 'Tim Liga' }
+    ];
+    for (const [index, fixture] of topscorerFixtures.entries()) {
+      await request('/api/admin/matches', {
+        method: 'POST',
+        body: JSON.stringify({
+          event_id: topscorerStudentEvent.id,
+          event_category: 'SD 1-2',
+          match_date: '2027-01-01',
+          home_team: fixture.team,
+          away_team: `Lawan ${index + 1}`,
+          home_score: 1,
+          away_score: 0,
+          status: 'Selesai',
+          phase: fixture.phase,
+          round_name: fixture.round,
+          scorers: {
+            home: [{ player_name: fixture.name, goals: 1 }],
+            away: []
+          }
+        })
+      });
+    }
+    const studentTopscorer = await request(`/api/public/events/${topscorerStudentEvent.id}`);
+    assert.deepEqual(
+      studentTopscorer.leaderboard['SD 1-2'].map(row => `${row.name}:${row.goals}`).sort(),
+      ['Pencetak Lolos:2', 'Pencetak Perempat:1', 'Pencetak Semifinal:1'].sort()
+    );
+
     const formatEvent = await request('/api/admin/events', {
       method: 'POST',
       body: JSON.stringify({

@@ -15,6 +15,7 @@ const Database = require('better-sqlite3');
 const ExcelJS = require('exceljs');
 const QRCode = require('qrcode');
 const nodemailer = require('nodemailer');
+const IFLPlayoff = require('./public/playoff');
 const {
   bracketSeedPositions,
   bracketSize,
@@ -272,6 +273,8 @@ db.exec(`
     bracket_position INTEGER,
     home_source_match_id INTEGER REFERENCES matches(id) ON DELETE SET NULL,
     away_source_match_id INTEGER REFERENCES matches(id) ON DELETE SET NULL,
+    home_source_outcome TEXT NOT NULL DEFAULT 'winner',
+    away_source_outcome TEXT NOT NULL DEFAULT 'winner',
     home_qualifier_seed INTEGER,
     away_qualifier_seed INTEGER,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -656,6 +659,8 @@ for (const [column, definition] of Object.entries({
   bracket_position: 'INTEGER',
   home_source_match_id: 'INTEGER REFERENCES matches(id) ON DELETE SET NULL',
   away_source_match_id: 'INTEGER REFERENCES matches(id) ON DELETE SET NULL',
+  home_source_outcome: "TEXT NOT NULL DEFAULT 'winner'",
+  away_source_outcome: "TEXT NOT NULL DEFAULT 'winner'",
   home_qualifier_seed: 'INTEGER',
   away_qualifier_seed: 'INTEGER'
 })) {
@@ -1188,6 +1193,10 @@ function matchWinnerSide(match) {
   if (match.away_penalty_score > match.home_penalty_score) return 'away';
   return null;
 }
+function matchLoserSide(match) {
+  const winnerSide = matchWinnerSide(match);
+  return winnerSide ? winnerSide === 'home' ? 'away' : 'home' : null;
+}
 function getBracketProgress(eventId, eventCategory) {
   const config = getCompetitionConfig(eventId, eventCategory);
   if (!config) return { generated: false, warning: '' };
@@ -1297,14 +1306,16 @@ function syncGeneratedBracket(eventId, eventCategory) {
       const sourceId = match[`${side}_source_match_id`];
       if (sourceId) {
         const source = byId.get(sourceId);
-        const winnerSide = source && matchWinnerSide(source);
-        return winnerSide
+        const sourceOutcome = match[`${side}_source_outcome`] === 'loser' ? 'loser' : 'winner';
+        const sourceSide = source && (sourceOutcome === 'loser'
+          ? matchLoserSide(source) : matchWinnerSide(source));
+        return sourceSide
           ? {
-            team: source[`${winnerSide}_team`],
-            id: source[`${winnerSide}_event_team_id`] ?? null
+            team: source[`${sourceSide}_team`],
+            id: source[`${sourceSide}_event_team_id`] ?? null
           }
           : {
-            team: `Pemenang ${source?.round_name || 'pertandingan'} ${source?.bracket_position || ''}`.trim(),
+            team: `${sourceOutcome === 'loser' ? 'Kalah' : 'Pemenang'} ${source?.round_name || 'pertandingan'} ${source?.bracket_position || ''}`.trim(),
             id: null
           };
       }
@@ -1824,6 +1835,7 @@ app.get('/api/public/events/:id', (req, res) => {
         match.event_category === category && (match.phase === 'group' || match.phase === 'league')
       ), { unified: true })
     ]));
+  const isStudentSeries = IFLPlayoff.normalizeName(event.title).includes('iflstudentseries7');
   const leaderboard = Object.fromEntries(parseCategories(event.categories).map(category => {
     const rows = db.prepare(`SELECT ms.player_name AS name,NULLIF(ms.jersey_number,0) AS number,
       MAX(COALESCE(et.team_name,CASE ms.team_side WHEN 'home' THEN m.home_team ELSE m.away_team END)) AS team,
@@ -1835,11 +1847,18 @@ app.get('/api/public/events/:id', (req, res) => {
       LEFT JOIN event_teams et ON et.id=CASE ms.team_side
         WHEN 'home' THEN m.home_event_team_id ELSE m.away_event_team_id END
       WHERE m.event_id=? AND m.event_category=? AND m.status='Selesai'
-        AND m.phase IN ('league','knockout')
+        AND (
+          (?=0 AND m.phase IN ('league','knockout'))
+          OR (?=1 AND m.phase='knockout' AND m.round_name COLLATE NOCASE IN (
+            'Babak 16 Besar','Perempat Final','Semifinal','Final'
+          ))
+        )
       GROUP BY ms.player_name,ms.jersey_number,
         LOWER(TRIM(COALESCE(et.team_name,CASE ms.team_side WHEN 'home' THEN m.home_team ELSE m.away_team END))),p.photo_name
       HAVING SUM(CASE WHEN ms.own_goal=0 THEN ms.goals ELSE 0 END)>0
-      ORDER BY goals DESC,name COLLATE NOCASE,team COLLATE NOCASE`).all(id, category);
+      ORDER BY goals DESC,name COLLATE NOCASE,team COLLATE NOCASE`).all(
+        id, category, Number(isStudentSeries), Number(isStudentSeries)
+      );
     return [category, rows.map(row => ({ ...row, event_category: category }))];
   }));
   res.json({ event: publicEvent(event), matches, participants, standings, leaderboard });
@@ -4078,6 +4097,171 @@ app.put('/api/admin/standings', requireAdmin, (req, res) => {
     VALUES(?,?,?) ON CONFLICT(event_id,event_category) DO UPDATE SET
     standings_status=excluded.standings_status`).run(eventId, category, status);
   res.json({ ok: true, event_id: eventId, event_category: category, status });
+});
+
+app.post('/api/admin/events/:id/prepare-playoff-matches', requireAdmin, (req, res) => {
+  const eventId = Number(req.params.id);
+  const event = Number.isInteger(eventId) && eventId > 0
+    ? db.prepare('SELECT * FROM events WHERE id=?').get(eventId)
+    : null;
+  if (!event) return apiError(res, 'Event tidak ditemukan.', 404);
+  const category = validEventCategory(eventId, req.body?.event_category);
+  if (!category) return apiError(res, 'Kategori event tidak valid.');
+  if (!IFLPlayoff.normalizeName(event.title).includes('iflstudentseries7')) {
+    return apiError(res, 'Penyiapan playoff otomatis hanya tersedia untuk IFL Student Series 7.');
+  }
+
+  const leagueMatches = db.prepare(`SELECT * FROM matches
+    WHERE event_id=? AND event_category=? AND phase IN ('group','league')
+    ORDER BY match_date,match_time,id`).all(eventId, category);
+  const standings = buildGroupStandings(leagueMatches, { unified: true });
+  const plan = IFLPlayoff.buildPlayoffPlan(category, standings[0]?.teams || []);
+  if (!plan) return apiError(res, 'Kategori ini tidak memiliki format playoff otomatis.');
+  if (plan.warning) return apiError(res, plan.warning);
+
+  const fixtures = plan.fixtures.map(fixture => ({
+    roundName: 'Playoff',
+    bracketRound: 0,
+    bracketPosition: fixture.number,
+    matchTime: fixture.time,
+    homeTeam: fixture.homeTeam,
+    awayTeam: fixture.awayTeam,
+    homeSourceKey: null,
+    awaySourceKey: null,
+    homeSourceOutcome: 'winner',
+    awaySourceOutcome: 'winner'
+  }));
+  const roundKey = value => String(value || '').normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('id-ID').replace(/[^a-z0-9]+/g, '');
+  const sourceKeyFor = value => {
+    const match = /^Pemenang\s+(.+?)\s+(\d+)$/i.exec(String(value || ''));
+    return match ? `${roundKey(match[1])}:${Number(match[2])}` : null;
+  };
+  plan.knockoutRounds.forEach((round, roundIndex) => {
+    round.fixtures.forEach((fixture, index) => {
+      const record = {
+        roundName: round.name,
+        bracketRound: roundIndex + 1,
+        bracketPosition: index + 1,
+        matchTime: '',
+        homeTeam: fixture.home,
+        awayTeam: fixture.away,
+        homeSourceKey: sourceKeyFor(fixture.home),
+        awaySourceKey: sourceKeyFor(fixture.away),
+        homeSourceOutcome: 'winner',
+        awaySourceOutcome: 'winner'
+      };
+      fixtures.push(record);
+    });
+  });
+  const semifinal = plan.knockoutRounds.find(round => round.name === 'Semifinal');
+  if (!semifinal) return apiError(res, 'Bagan semifinal belum tersedia.');
+  fixtures.push({
+    roundName: 'Perebutan Juara 3',
+    bracketRound: plan.knockoutRounds.length + 1,
+    bracketPosition: 1,
+    matchTime: '',
+    homeTeam: plan.thirdPlaceFixture.home,
+    awayTeam: plan.thirdPlaceFixture.away,
+    homeSourceKey: `${roundKey('Semifinal')}:1`,
+    awaySourceKey: `${roundKey('Semifinal')}:2`,
+    homeSourceOutcome: 'loser',
+    awaySourceOutcome: 'loser'
+  });
+
+  const existing = db.prepare(`SELECT * FROM matches
+    WHERE event_id=? AND event_category=? AND phase='knockout'`).all(eventId, category);
+  const normalizeTeam = value => normalizeTeamName(value);
+  const sameTeams = (match, fixture) => (
+    normalizeTeam(match.home_team) === normalizeTeam(fixture.homeTeam) &&
+    normalizeTeam(match.away_team) === normalizeTeam(fixture.awayTeam)
+  ) || (
+    normalizeTeam(match.home_team) === normalizeTeam(fixture.awayTeam) &&
+    normalizeTeam(match.away_team) === normalizeTeam(fixture.homeTeam)
+  );
+  const defaultDate = validDate(event.start_date) ? event.start_date : plan.date;
+  const createMatch = db.prepare(`INSERT INTO matches(
+    event_id,match_date,match_time,home_team,away_team,home_event_team_id,away_event_team_id,
+    home_score,away_score,venue,status,round_name,event_category,phase,group_name,
+    home_penalty_score,away_penalty_score,home_logo,away_logo,generated_bracket,bracket_round,
+    bracket_position,home_source_match_id,away_source_match_id,home_source_outcome,away_source_outcome
+  ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'knockout','',NULL,NULL,?, ?,1,?,?,NULL,NULL,?,?)`);
+  const updateMatch = db.prepare(`UPDATE matches SET generated_bracket=1,bracket_round=?,bracket_position=?,
+    home_source_match_id=?,away_source_match_id=?,home_source_outcome=?,away_source_outcome=?
+    WHERE id=?`);
+  const usedExisting = new Set();
+  const matchIdsByKey = new Map();
+  let created = 0;
+  let reused = 0;
+  const createMatches = db.transaction(() => {
+    for (const fixture of fixtures) {
+      const existingMatch = existing.find(match => {
+        if (usedExisting.has(match.id) || roundKey(match.round_name) !== roundKey(fixture.roundName)) return false;
+        const sameBracketSlot = !match.generated_bracket &&
+          Number(match.bracket_round) === fixture.bracketRound &&
+          Number(match.bracket_position) === fixture.bracketPosition;
+        return sameBracketSlot || sameTeams(match, fixture);
+      });
+      if (existingMatch && (existingMatch.home_score !== null || existingMatch.away_score !== null) &&
+          !sameTeams(existingMatch, fixture)) {
+        throw new Error(`Hasil ${fixture.roundName} nomor ${fixture.bracketPosition} sudah diisi dengan peserta berbeda. Periksa pertandingan tersebut sebelum menyiapkan ulang bagan.`);
+      }
+
+      const teamData = resolveMatchEventTeams(eventId, category, {
+        home: fixture.homeTeam,
+        away: fixture.awayTeam
+      }, {});
+      if (teamData.error) throw new Error(teamData.error);
+      let matchId;
+      if (existingMatch) {
+        usedExisting.add(existingMatch.id);
+        matchId = existingMatch.id;
+        reused++;
+      } else {
+        const result = createMatch.run(
+          eventId, defaultDate, fixture.matchTime, fixture.homeTeam, fixture.awayTeam,
+          teamData.ids.home, teamData.ids.away, null, null, event.location || '',
+          'Terjadwal', fixture.roundName, category,
+          resolveMatchLogo(eventId, category, fixture.homeTeam, null, 'home', teamData.teams.home),
+          resolveMatchLogo(eventId, category, fixture.awayTeam, null, 'away', teamData.teams.away),
+          fixture.bracketRound, fixture.bracketPosition,
+          fixture.homeSourceOutcome, fixture.awaySourceOutcome
+        );
+        matchId = Number(result.lastInsertRowid);
+        created++;
+      }
+      matchIdsByKey.set(`${roundKey(fixture.roundName)}:${fixture.bracketPosition}`, matchId);
+    }
+
+    for (const fixture of fixtures) {
+      const matchId = matchIdsByKey.get(`${roundKey(fixture.roundName)}:${fixture.bracketPosition}`);
+      const homeSourceId = fixture.homeSourceKey
+        ? matchIdsByKey.get(fixture.homeSourceKey)
+        : null;
+      const awaySourceId = fixture.awaySourceKey
+        ? matchIdsByKey.get(fixture.awaySourceKey)
+        : null;
+      if ((fixture.homeSourceKey && !homeSourceId) || (fixture.awaySourceKey && !awaySourceId)) {
+        throw new Error(`Sumber pemenang untuk ${fixture.roundName} nomor ${fixture.bracketPosition} tidak ditemukan.`);
+      }
+      updateMatch.run(
+        fixture.bracketRound, fixture.bracketPosition, homeSourceId, awaySourceId,
+        fixture.homeSourceOutcome, fixture.awaySourceOutcome, matchId
+      );
+    }
+  });
+  try {
+    createMatches();
+  } catch (error) {
+    return apiError(res, error.message);
+  }
+  syncGeneratedBracket(eventId, category);
+  res.json({
+    ok: true,
+    created,
+    existing: reused,
+    total: fixtures.length
+  });
 });
 
 app.put('/api/admin/competition-settings', requireAdmin, (req, res) => {

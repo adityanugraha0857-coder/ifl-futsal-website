@@ -25,6 +25,7 @@
   let participants = [];
   let leaderboard = {};
   let standings = {};
+  let eventTitle = '';
   let selectedCategory = '';
   let standingsCategory = 'all';
   let selectedDate = 'all';
@@ -221,14 +222,18 @@
     renderStandings();
   }
   function renderStandings() {
+    const isStudentSeriesSeven = IFLPlayoff.normalizeName(eventTitle).includes('iflstudentseries7');
+    const playoffCategories = isStudentSeriesSeven
+      ? eventCategories.filter(category => IFLPlayoff.buildPlayoffPlan(category, standings[category]?.find(group => group.name === 'Liga')?.teams || []))
+      : [];
     const categories = standingsCategory === 'all'
-      ? Object.keys(standings)
+      ? [...new Set([...Object.keys(standings), ...playoffCategories])]
       : standingsCategory ? [standingsCategory] : [];
-    const table = categories.length ? categories.map(category => {
+    const content = categories.length ? categories.map(category => {
       const published = standings[category] || [];
       const league = published.find(group => group.name === 'Liga');
       const rows = league?.teams || [];
-      return rows.length ? `<section class="league-category-table">
+      const table = rows.length ? `<section class="league-category-table">
         ${categories.length > 1 ? `<h3>${escapeHtml(category)}</h3>` : ''}
         <div class="league-table-wrap"><table class="league-table">
       <thead><tr><th>POS</th><th>TIM</th><th>MAIN</th><th>M</th><th>S</th><th>K</th><th>GM</th><th>GK</th><th>SG</th><th>POIN</th></tr></thead>
@@ -238,34 +243,267 @@
         <td>${team.goals_for}</td><td>${team.goals_against}</td><td>${team.goal_difference}</td><td><b>${team.points}</b></td>
       </tr>`).join('')}</tbody>
     </table></div></section>` : `<section class="league-category-table">${categories.length > 1 ? `<h3>${escapeHtml(category)}</h3>` : ''}<div class="empty-state">Klasemen kategori ${escapeHtml(category)} belum dipublikasikan.</div></section>`;
+      const plan = isStudentSeriesSeven ? IFLPlayoff.buildPlayoffPlan(category, rows) : null;
+      const categoryMatches = matches.filter(match => match.event_category === category && match.phase === 'knockout');
+      const playoffMatches = categoryMatches.filter(match => isPlayoffRound(match.round_name));
+      const thirdPlaceMatch = categoryMatches.find(match => isThirdPlaceRound(match.round_name));
+      const knockout = categoryMatches.filter(match =>
+        !isPlayoffRound(match.round_name) && !isThirdPlaceRound(match.round_name)
+      )
+        .sort((a, b) => {
+          const roundA = a.bracket_round == null ? Number.MAX_SAFE_INTEGER : Number(a.bracket_round);
+          const roundB = b.bracket_round == null ? Number.MAX_SAFE_INTEGER : Number(b.bracket_round);
+          return roundA - roundB ||
+            Number(a.bracket_position || 0) - Number(b.bracket_position || 0) ||
+            (a.match_date + a.match_time).localeCompare(b.match_date + b.match_time);
+        });
+      const playoff = plan ? renderPlayoff(plan, playoffMatches) : '';
+      return `${table}${playoff}${renderKnockout(knockout, plan, category, thirdPlaceMatch)}`;
     }).join('') : '<div class="empty-state">Klasemen belum tersedia. Admin belum mempublikasikannya atau belum ada hasil fase liga.</div>';
-    const knockout = matches.filter(match =>
-      match.event_category === selectedCategory && match.phase === 'knockout'
-    ).sort((a, b) => {
-      const roundA = a.bracket_round == null ? Number.MAX_SAFE_INTEGER : Number(a.bracket_round);
-      const roundB = b.bracket_round == null ? Number.MAX_SAFE_INTEGER : Number(b.bracket_round);
-      return roundA - roundB ||
-        Number(a.bracket_position || 0) - Number(b.bracket_position || 0) ||
-        (a.match_date + a.match_time).localeCompare(b.match_date + b.match_time);
-    });
+    $('#standingsContent').innerHTML = content;
+  }
+  function renderPlayoff(plan, existingMatches) {
+    const heading = `<section class="event-playoff-phase"><h3>FASE PLAYOFF</h3>`;
+    if (!plan.fixtures.length) {
+      return `${heading}<p class="empty-state">${escapeHtml(plan.warning || 'Jadwal playoff belum tersedia.')}</p></section>`;
+    }
+    const dates = [...new Set(existingMatches.map(match => match.match_date).filter(Boolean))].sort();
+    const dateLabel = dates.length === 1
+      ? formatDate(dates[0])
+      : dates.length > 1
+        ? `${formatDate(dates[0])} — ${formatDate(dates[dates.length - 1])}`
+        : formatDate(plan.date);
+    const cards = plan.fixtures.map(fixture => {
+      const actual = existingMatches.find(match => {
+        const home = IFLPlayoff.normalizeName(match.home_team);
+        const away = IFLPlayoff.normalizeName(match.away_team);
+        return (home === IFLPlayoff.normalizeName(fixture.homeTeam) &&
+          away === IFLPlayoff.normalizeName(fixture.awayTeam)) ||
+          (home === IFLPlayoff.normalizeName(fixture.awayTeam) &&
+            away === IFLPlayoff.normalizeName(fixture.homeTeam));
+      });
+      const reversed = actual &&
+        IFLPlayoff.normalizeName(actual.home_team) === IFLPlayoff.normalizeName(fixture.awayTeam);
+      const homeScore = actual ? (reversed ? actual.away_score : actual.home_score) : null;
+      const awayScore = actual ? (reversed ? actual.home_score : actual.away_score) : null;
+      const homePenaltyScore = actual ? (reversed ? actual.away_penalty_score : actual.home_penalty_score) : null;
+      const awayPenaltyScore = actual ? (reversed ? actual.home_penalty_score : actual.away_penalty_score) : null;
+      const score = homeScore == null || awayScore == null
+        ? 'VS' : `${Number(homeScore)} : ${Number(awayScore)}`;
+      const penaltyScore = homePenaltyScore == null || awayPenaltyScore == null
+        ? '' : `<small>Penalti ${Number(homePenaltyScore)} : ${Number(awayPenaltyScore)}</small>`;
+      const time = actual?.match_time || fixture.time;
+      const status = actual?.status || (actual ? 'Terjadwal' : 'Belum dimainkan');
+      return `<article class="event-playoff-match">
+        <div class="event-playoff-match-head"><span>PLAYOFF ${fixture.number}</span><time>${escapeHtml(time)}</time></div>
+        <div class="event-playoff-teams">
+          <div class="event-playoff-team"><small>PERINGKAT ${fixture.homeRank}</small><strong>${escapeHtml(fixture.homeTeam)}</strong></div>
+          <b class="event-playoff-vs">${score}${penaltyScore}</b>
+          <div class="event-playoff-team"><small>PERINGKAT ${fixture.awayRank}</small><strong>${escapeHtml(fixture.awayTeam)}</strong></div>
+        </div>
+        <div class="event-playoff-result"><span>${escapeHtml(status)}</span></div>
+      </article>`;
+    }).join('');
+    const notes = [plan.warning, plan.adjustment].filter(Boolean)
+      .map(note => `<p class="event-playoff-note">${escapeHtml(note)}</p>`).join('');
+    return `${heading}<p class="event-playoff-date">${escapeHtml(dateLabel)}</p>${notes}<div class="event-playoff-grid">${cards}</div></section>`;
+  }
+  function isPlayoffRound(roundName) {
+    return IFLPlayoff.normalizeName(roundName).startsWith('playoff');
+  }
+  function isThirdPlaceRound(roundName) {
+    return ['perebutanjuara3', 'juara3', 'thirdplace', 'thirdplaceplayoff']
+      .includes(IFLPlayoff.normalizeName(roundName));
+  }
+  function getLoser(match) {
+    if (!match || match.home_score == null || match.away_score == null) return null;
+    const homeScore = Number(match.home_score);
+    const awayScore = Number(match.away_score);
+    const homePenalty = match.home_penalty_score == null ? null : Number(match.home_penalty_score);
+    const awayPenalty = match.away_penalty_score == null ? null : Number(match.away_penalty_score);
+    const homeWon = homeScore === awayScore
+      ? homePenalty != null && awayPenalty != null && homePenalty !== awayPenalty && homePenalty > awayPenalty
+      : homeScore > awayScore;
+    if (homeScore === awayScore && (homePenalty == null || awayPenalty == null || homePenalty === awayPenalty)) {
+      return null;
+    }
+    return homeWon ? match.away_team : match.home_team;
+  }
+  function renderKnockout(knockout, plan, category, actualThirdPlace) {
+    if (!knockout.length && !plan?.knockoutRounds?.length && !actualThirdPlace) {
+      return '<section class="event-bracket"><h3>FASE KNOCKOUT</h3><div class="empty-state">Bagan knockout belum tersedia pada kategori ini.</div></section>';
+    }
+    const bracketRounds = getKnockoutDisplayRounds(knockout, plan);
+    const semifinals = knockout.filter(match =>
+      IFLPlayoff.normalizeName(match.round_name).startsWith('semifinal')
+    );
+    const thirdPlace = actualThirdPlace
+      ? {
+        home: actualThirdPlace.home_team,
+        away: actualThirdPlace.away_team,
+        homeScore: actualThirdPlace.home_score,
+        awayScore: actualThirdPlace.away_score,
+        homePenaltyScore: actualThirdPlace.home_penalty_score,
+        awayPenaltyScore: actualThirdPlace.away_penalty_score
+      }
+      : plan?.thirdPlaceFixture
+        ? {
+          ...plan.thirdPlaceFixture,
+          home: getLoser(semifinals[0]) || plan.thirdPlaceFixture.home,
+          away: getLoser(semifinals[1]) || plan.thirdPlaceFixture.away
+        }
+        : null;
+    const bracket = renderKnockoutBracket(bracketRounds, category, thirdPlace);
+    const bracketContent = bracket || renderKnockoutFallback(bracketRounds, thirdPlace);
+    const notice = knockout.length || plan?.fixtures.length || !plan?.warning
+      ? '' : `<p class="event-playoff-note">${escapeHtml(plan.warning)}</p>`;
+    return `<section class="event-bracket"><h3>FASE KNOCKOUT · SISTEM GUGUR</h3>${notice}
+      <div class="${bracket ? 'event-bracket-scroll' : 'event-knockout-fallback-wrap'}">${bracketContent}</div>
+    </section>`;
+  }
+  function renderKnockoutFallback(rounds, thirdPlace) {
+    const displayRounds = [...rounds];
+    if (thirdPlace) {
+      displayRounds.push({ name: 'Perebutan Juara 3', fixtures: [thirdPlace] });
+    }
+    return `<div class="event-knockout-fallback">${displayRounds.map(round => `
+      <section class="event-knockout-fallback-round"><h4>${escapeHtml(round.name)}</h4>
+        ${round.fixtures.map(fixture => {
+          const homeScore = formatKnockoutScore(fixture.homeScore, fixture.homePenaltyScore);
+          const awayScore = formatKnockoutScore(fixture.awayScore, fixture.awayPenaltyScore);
+          const score = homeScore === '' && awayScore === '' ? 'VS' : `${homeScore} : ${awayScore}`;
+          return `<article class="event-knockout-fallback-match"><span>${escapeHtml(fixture.home || 'Menunggu pemenang')}</span><b>${score}</b><span>${escapeHtml(fixture.away || 'Menunggu pemenang')}</span></article>`;
+        }).join('')}
+      </section>`).join('')}</div>`;
+  }
+  function getKnockoutDisplayRounds(matchesInBracket, plan) {
     const rounds = new Map();
-    knockout.forEach(match => {
-      const round = String(match.round_name || 'Babak Gugur').trim() || 'Babak Gugur';
-      if (!rounds.has(round)) rounds.set(round, []);
-      rounds.get(round).push(match);
+    matchesInBracket.forEach(match => {
+      const name = String(match.round_name || 'Babak Gugur').trim() || 'Babak Gugur';
+      if (!rounds.has(name)) rounds.set(name, []);
+      rounds.get(name).push(match);
     });
-    const bracket = knockout.length ? `<section class="event-bracket"><h3>BAGAN BABAK GUGUR</h3>
-      <div class="event-bracket-rounds">${[...rounds.entries()].map(([round, fixtures]) => `
-        <section class="event-bracket-round"><h4>${escapeHtml(round)}</h4>${fixtures.map(match => {
-          const score = match.home_score == null || match.away_score == null
-            ? 'VS' : `${Number(match.home_score)} : ${Number(match.away_score)}`;
-          return `<article class="event-bracket-match">
-            <div><span>${escapeHtml(match.home_team)}</span><b>${score}</b></div>
-            <div><span>${escapeHtml(match.away_team)}</span><small>${escapeHtml(match.status || 'Terjadwal')}</small></div>
-          </article>`;
-        }).join('')}</section>`).join('')}</div>
-    </section>` : '<section class="event-bracket"><h3>BAGAN BABAK GUGUR</h3><div class="empty-state">Bagan pertandingan belum tersedia pada kategori ini.</div></section>';
-    $('#standingsContent').innerHTML = `${table}${bracket}`;
+    const actualRounds = [...rounds.entries()].map(([name, fixtures]) => ({
+      name,
+      fixtures: fixtures.map(match => ({
+        home: match.home_team,
+        away: match.away_team,
+        homeScore: match.home_score,
+        awayScore: match.away_score,
+        homePenaltyScore: match.home_penalty_score,
+        awayPenaltyScore: match.away_penalty_score,
+        status: match.status || 'Terjadwal',
+        bracketPosition: match.bracket_position
+      }))
+    }));
+    if (!plan?.knockoutRounds?.length) return actualRounds;
+
+    return plan.knockoutRounds.map(round => {
+      const actual = actualRounds.find(item =>
+        IFLPlayoff.normalizeName(item.name) === IFLPlayoff.normalizeName(round.name)
+      );
+      if (!actual) return round;
+      return {
+        ...round,
+        fixtures: round.fixtures.map((fixture, index) => {
+          const result = actual.fixtures.find(match => Number(match.bracketPosition) === index + 1) ||
+            actual.fixtures[index];
+          return result ? { ...fixture, ...result } : fixture;
+        })
+      };
+    });
+  }
+  function renderKnockoutBracket(rounds, category, thirdPlace) {
+    const bracketSize = (rounds[0]?.fixtures.length || 0) * 2;
+    const bracketRoundCount = Math.log2(bracketSize);
+    if (!Number.isInteger(bracketRoundCount) || bracketSize < 2 || bracketSize > 64 ||
+        rounds.length !== bracketRoundCount) return '';
+
+    const cardWidth = 220;
+    const cardHeight = 62;
+    const margin = 24;
+    const columnStep = 254;
+    const slotHeight = 64;
+    const top = 72;
+    const finalRound = rounds.length - 1;
+    const finalX = margin + finalRound * columnStep;
+    const leftX = roundIndex => margin + roundIndex * columnStep;
+    const centerY = (roundIndex, matchIndex) => {
+      if (roundIndex === finalRound) return top + slotHeight * (bracketSize / 2);
+      const span = bracketSize / rounds[roundIndex].fixtures.length;
+      return top + slotHeight * (matchIndex * span + span / 2);
+    };
+    const finalY = centerY(finalRound, 0);
+    const thirdPlaceY = finalY + cardHeight + 42;
+    const width = margin * 2 + finalRound * columnStep + cardWidth;
+    const height = Math.max(
+      top + bracketSize * slotHeight + 24,
+      thirdPlace ? thirdPlaceY + cardHeight / 2 + 24 : 0
+    );
+    const roundLabels = rounds.map((round, index) => {
+      return `<text class="knockout-round-label" x="${leftX(index) + cardWidth / 2}" y="34" text-anchor="middle">${escapeHtml(round.name)}</text>`;
+    }).join('');
+
+    const connectors = [];
+    for (let roundIndex = 0; roundIndex < finalRound; roundIndex++) {
+      const current = rounds[roundIndex].fixtures;
+      const next = rounds[roundIndex + 1].fixtures;
+      for (let index = 0; index < next.length; index++) {
+        const first = index * 2;
+        const second = first + 1;
+        const joinX = leftX(roundIndex) + cardWidth + (columnStep - cardWidth) / 2;
+        const y1 = centerY(roundIndex, first);
+        const y2 = centerY(roundIndex, second);
+        const nextY = centerY(roundIndex + 1, index);
+        connectors.push(`<path d="M ${leftX(roundIndex) + cardWidth} ${y1} H ${joinX} V ${y2} M ${joinX} ${nextY} H ${leftX(roundIndex + 1)}"/>`);
+      }
+    }
+
+    const cards = [];
+    rounds.forEach((round, roundIndex) => {
+      const fixtures = round.fixtures;
+      fixtures.forEach((fixture, index) => {
+        cards.push(renderKnockoutMatch(
+          category, round, fixture, leftX(roundIndex), centerY(roundIndex, index),
+          cardWidth, cardHeight, roundIndex === finalRound
+        ));
+      });
+    });
+    const thirdPlaceCard = thirdPlace
+      ? `<text class="knockout-round-label knockout-third-place-label" x="${finalX + cardWidth / 2}" y="${thirdPlaceY - cardHeight / 2 - 12}" text-anchor="middle">PEREBUTAN JUARA 3</text>
+        ${renderKnockoutMatch(category, { name: 'Perebutan Juara 3' }, thirdPlace, finalX, thirdPlaceY, cardWidth, cardHeight, false, true)}`
+      : '';
+    return `<svg class="event-knockout-svg" xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Bagan knockout kategori ${escapeHtml(category)}, ${bracketSize} tim">
+      <title>Bagan knockout ${escapeHtml(category)} · ${bracketSize} tim</title>
+      ${roundLabels}<g class="knockout-connectors">${connectors.join('')}</g>${cards.join('')}${thirdPlaceCard}
+    </svg>`;
+  }
+  function renderKnockoutMatch(category, round, fixture, x, center, width, height, isFinal = false, isThirdPlace = false) {
+    const y = center - height / 2;
+    const className = isFinal
+      ? 'knockout-match-card knockout-match-final'
+      : isThirdPlace ? 'knockout-match-card knockout-match-third-place' : 'knockout-match-card';
+    const homeScore = formatKnockoutScore(fixture.homeScore, fixture.homePenaltyScore);
+    const awayScore = formatKnockoutScore(fixture.awayScore, fixture.awayPenaltyScore);
+    const home = String(fixture.home || 'Menunggu pemenang');
+    const away = String(fixture.away || 'Menunggu pemenang');
+    const label = `${round.name}: ${home} melawan ${away}`;
+    const id = `knockout-${IFLPlayoff.normalizeName(category)}-${IFLPlayoff.normalizeName(round.name)}-${x}-${Math.round(center)}`;
+    return `<g class="${className}" role="group" aria-label="${escapeHtml(label)}">
+      <title>${escapeHtml(label)}</title>
+      <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="9"/>
+      <rect class="knockout-match-accent" x="${x}" y="${y}" width="5" height="${height}" rx="2"/>
+      <line class="knockout-match-divider" x1="${x + 8}" y1="${center}" x2="${x + width - 8}" y2="${center}"/>
+      <clipPath id="${id}-home"><rect x="${x + 14}" y="${y + 3}" width="${width - 63}" height="25"/></clipPath>
+      <clipPath id="${id}-away"><rect x="${x + 14}" y="${center + 3}" width="${width - 63}" height="25"/></clipPath>
+      <text class="knockout-team-name" clip-path="url(#${id}-home)" x="${x + 14}" y="${y + 22}">${escapeHtml(home)}</text>
+      <text class="knockout-team-name" clip-path="url(#${id}-away)" x="${x + 14}" y="${center + 22}">${escapeHtml(away)}</text>
+      <text class="knockout-team-score" x="${x + width - 13}" y="${y + 22}" text-anchor="end">${homeScore}</text>
+      <text class="knockout-team-score" x="${x + width - 13}" y="${center + 22}" text-anchor="end">${awayScore}</text>
+    </g>`;
+  }
+  function formatKnockoutScore(score, penaltyScore) {
+    return score == null ? '' : `${Number(score)}${penaltyScore == null ? '' : ` (${Number(penaltyScore)})`}`;
   }
   function renderCategories() {
     const buttons = eventCategories.map(category => `<button class="filter${category === selectedCategory ? ' active' : ''}" type="button" data-category="${escapeHtml(category)}">${escapeHtml(category)}</button>`).join('');
@@ -435,12 +673,17 @@
       if (!response.ok) throw new Error(response.status === 404 ? 'Event tidak ditemukan.' : 'Gagal memuat detail event.');
       const data = await response.json();
       const event = data.event;
+      eventTitle = event.title || '';
       eventCategories = event.categories || [];
       selectedCategory = eventCategories[0] || '';
       matches = data.matches || [];
       participants = data.participants || [];
       leaderboard = data.leaderboard || {};
       standings = data.standings || {};
+      if (eventTitle.toLocaleLowerCase('id-ID').replace(/[^a-z0-9]/g, '').includes('iflstudentseries7')) {
+        $('#leaderboard .section-note').innerHTML =
+          'Pencetak gol dari pertandingan selesai<br>Babak 16 Besar sampai Final.';
+      }
       $('#eventType').textContent = event.category || 'TURNAMEN';
       $('#eventTitle').textContent = event.title;
       $('#eventDescription').textContent = event.description || 'Ikuti jadwal dan hasil pertandingan resmi pada event ini.';

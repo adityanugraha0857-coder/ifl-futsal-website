@@ -64,6 +64,16 @@
 .form-message{padding:0 1px}
 .admin-scorer-row select,.admin-scorer-row input{border-radius:6px}
 .admin-match-navigation{padding:14px;border:1px solid #302c22;border-radius:10px;background:#10100e}
+.admin-playoff-fixture-setup{display:grid;gap:12px;margin-top:18px;padding:14px;border:1px solid #39352a;border-radius:10px;background:#10100e}
+.admin-playoff-fixture-setup h3,.admin-playoff-fixture-setup p{margin:0}
+.admin-playoff-fixture-setup h3{color:var(--gold);font-size:13px}
+.admin-playoff-fixture-setup .form-message{margin-top:2px}
+.admin-playoff-stage{display:grid;gap:8px;min-width:0}
+.admin-playoff-stage h4{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0;color:#eee9dc;font-size:11px;letter-spacing:.7px}
+.admin-playoff-stage h4 span,.admin-playoff-stage td small{display:block;color:#999283;font-size:9px;font-weight:500;letter-spacing:0}
+.admin-playoff-stage td:first-child{min-width:200px}
+.admin-playoff-stage td:nth-child(2),.admin-playoff-stage td:nth-child(3){white-space:nowrap}
+.admin-playoff-stage td .mini-btn{white-space:nowrap}
 .event-birth-year-rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
 .event-birth-year-rule{display:grid;gap:6px;padding:10px;border:1px solid #302c22;border-radius:8px;background:#10100e}
 .event-birth-year-rule label{color:#c6c1b6;font-size:9px;font-weight:800}
