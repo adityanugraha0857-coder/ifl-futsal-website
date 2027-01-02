@@ -114,6 +114,62 @@
     return rounds;
   }
 
+  function resolvePlayoffResults(plan, matches) {
+    if (!plan || !Array.isArray(plan.fixtures) || !Array.isArray(plan.knockoutRounds)) {
+      return plan;
+    }
+
+    const playoffMatches = Array.isArray(matches) ? matches : [];
+    const winners = new Map();
+    plan.fixtures.forEach(fixture => {
+      const home = normalizeName(fixture.homeTeam);
+      const away = normalizeName(fixture.awayTeam);
+      const match = playoffMatches.find(item => {
+        const matchHome = normalizeName(item.home_team);
+        const matchAway = normalizeName(item.away_team);
+        return (matchHome === home && matchAway === away) ||
+          (matchHome === away && matchAway === home);
+      });
+      if (!match || match.status !== 'Selesai' ||
+          match.home_score == null || match.away_score == null) return;
+
+      const homeScore = Number(match.home_score);
+      const awayScore = Number(match.away_score);
+      if (!Number.isFinite(homeScore) || !Number.isFinite(awayScore)) return;
+
+      let winner;
+      if (homeScore !== awayScore) {
+        winner = homeScore > awayScore ? match.home_team : match.away_team;
+      } else {
+        if (match.home_penalty_score == null || match.away_penalty_score == null) return;
+        const homePenaltyScore = Number(match.home_penalty_score);
+        const awayPenaltyScore = Number(match.away_penalty_score);
+        if (!Number.isFinite(homePenaltyScore) || !Number.isFinite(awayPenaltyScore) ||
+            homePenaltyScore === awayPenaltyScore) return;
+        winner = homePenaltyScore > awayPenaltyScore ? match.home_team : match.away_team;
+      }
+
+      winners.set(fixture.number, winner);
+    });
+
+    const resolveTeam = team => {
+      const placeholder = /^Pemenang\s+Playoff\s+(\d+)$/i.exec(String(team || '').trim());
+      return placeholder ? winners.get(Number(placeholder[1])) || team : team;
+    };
+
+    return {
+      ...plan,
+      knockoutRounds: plan.knockoutRounds.map(round => ({
+        ...round,
+        fixtures: round.fixtures.map(fixture => ({
+          ...fixture,
+          home: resolveTeam(fixture.home),
+          away: resolveTeam(fixture.away)
+        }))
+      }))
+    };
+  }
+
   function buildPlayoffPlan(category, teams) {
     const rule = rules[normalizeName(category)];
     if (!rule) return null;
@@ -174,5 +230,5 @@
     };
   }
 
-  return { buildPlayoffPlan, normalizeName };
+  return { buildPlayoffPlan, normalizeName, resolvePlayoffResults };
 });

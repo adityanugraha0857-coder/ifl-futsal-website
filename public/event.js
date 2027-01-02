@@ -243,10 +243,11 @@
         <td>${team.goals_for}</td><td>${team.goals_against}</td><td>${team.goal_difference}</td><td><b>${team.points}</b></td>
       </tr>`).join('')}</tbody>
     </table></div></section>` : `<section class="league-category-table">${categories.length > 1 ? `<h3>${escapeHtml(category)}</h3>` : ''}<div class="empty-state">Klasemen kategori ${escapeHtml(category)} belum dipublikasikan.</div></section>`;
-      const plan = isStudentSeriesSeven ? IFLPlayoff.buildPlayoffPlan(category, rows) : null;
       const categoryMatches = matches.filter(match => match.event_category === category && match.phase === 'knockout');
       const playoffMatches = categoryMatches.filter(match => isPlayoffRound(match.round_name));
       const thirdPlaceMatch = categoryMatches.find(match => isThirdPlaceRound(match.round_name));
+      const basePlan = isStudentSeriesSeven ? IFLPlayoff.buildPlayoffPlan(category, rows) : null;
+      const plan = basePlan ? IFLPlayoff.resolvePlayoffResults(basePlan, playoffMatches) : null;
       const knockout = categoryMatches.filter(match =>
         !isPlayoffRound(match.round_name) && !isThirdPlaceRound(match.round_name)
       )

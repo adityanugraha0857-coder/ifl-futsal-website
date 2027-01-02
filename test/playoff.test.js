@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildPlayoffPlan } = require('../public/playoff');
+const { buildPlayoffPlan, resolvePlayoffResults } = require('../public/playoff');
 
 function makeTeams(names) {
   return names.map(team => ({ team }));
@@ -94,6 +94,34 @@ test('builds SD 1-2 qualifiers and preserves standings order for SD 3-4 and SMA'
   assert.equal(sma.fixtures[0].awayTeam, 'SMA 12');
   assert.equal(sma.fixtures[0].homeTeam, 'SMA 5');
   assert.equal(sma.knockoutRounds[0].name, 'Perempat Final');
+});
+
+test('advances completed SD 1-2 playoff winners into the correct quarterfinal slots', () => {
+  const plan = buildPlayoffPlan('SD 1-2', makeTeams(
+    Array.from({ length: 16 }, (_, index) => `SD12 ${index + 1}`)
+  ));
+  const resolved = resolvePlayoffResults(plan, [
+    { home_team: 'SD12 5', away_team: 'SD12 12', home_score: 2, away_score: 1, status: 'Selesai' },
+    { home_team: 'SD12 11', away_team: 'SD12 6', home_score: 0, away_score: 3, status: 'Selesai' },
+    {
+      home_team: 'SD12 7',
+      away_team: 'SD12 10',
+      home_score: 1,
+      away_score: 1,
+      home_penalty_score: 4,
+      away_penalty_score: 3,
+      status: 'Selesai'
+    },
+    { home_team: 'SD12 9', away_team: 'SD12 8', home_score: 1, away_score: 1, status: 'Selesai' }
+  ]);
+
+  assert.deepEqual(resolved.knockoutRounds[0].fixtures, [
+    { home: 'SD12 1', away: 'SD12 5' },
+    { home: 'SD12 4', away: 'Pemenang Playoff 4' },
+    { home: 'SD12 2', away: 'SD12 6' },
+    { home: 'SD12 3', away: 'SD12 7' }
+  ]);
+  assert.equal(plan.knockoutRounds[0].fixtures[0].away, 'Pemenang Playoff 1');
 });
 
 test('builds SMA playoff fixtures from the current 16-team standings', () => {
