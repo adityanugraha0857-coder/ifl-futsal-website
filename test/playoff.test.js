@@ -94,6 +94,16 @@ test('builds SD 1-2 qualifiers and preserves standings order for SD 3-4 and SMA'
   assert.equal(sma.fixtures[0].awayTeam, 'SMA 12');
   assert.equal(sma.fixtures[0].homeTeam, 'SMA 5');
   assert.equal(sma.knockoutRounds[0].name, 'Perempat Final');
+  assert.deepEqual(sma.knockoutRounds[0].fixtures, [
+    { home: 'SMA 1', away: 'Pemenang Playoff 1' },
+    { home: 'SMA 4', away: 'Pemenang Playoff 4' },
+    { home: 'SMA 2', away: 'Pemenang Playoff 2' },
+    { home: 'SMA 3', away: 'Pemenang Playoff 3' }
+  ]);
+  assert.deepEqual(sma.knockoutRounds[1].fixtures, [
+    { home: 'Pemenang Perempat Final 1', away: 'Pemenang Perempat Final 2' },
+    { home: 'Pemenang Perempat Final 3', away: 'Pemenang Perempat Final 4' }
+  ]);
 });
 
 test('advances completed SD 1-2 playoff winners into the correct quarterfinal slots', () => {
@@ -122,6 +132,41 @@ test('advances completed SD 1-2 playoff winners into the correct quarterfinal sl
     { home: 'SD12 3', away: 'SD12 7' }
   ]);
   assert.equal(plan.knockoutRounds[0].fixtures[0].away, 'Pemenang Playoff 1');
+});
+
+test('advances SMA playoff winners into the SD 1-2 bracket path', () => {
+  const teams = [
+    'Sman 11 A',
+    'SMAN 1 RASAU JAYA',
+    'Sma 3 Ptk',
+    'SMA Taman Mulia',
+    'Sman 4 Pontianak',
+    'MA AL HABIB',
+    'MAN 2',
+    'Sma 1 Siantan',
+    'Sma Muhammadiyah 1 Ptk',
+    'Pesantren Syibul Qulub',
+    'Sma Pelangi Nusantara',
+    'Sman 11 B',
+    'Smk 1 Sera',
+    'Sma Labbaik',
+    "Sma Mahyajatul Qurra'",
+    'SMA DARUNAIM'
+  ];
+  const plan = buildPlayoffPlan('SMA', makeTeams(teams));
+  const resolved = resolvePlayoffResults(plan, [
+    { home_team: teams[4], away_team: teams[11], home_score: 5, away_score: 1, status: 'Selesai' },
+    { home_team: teams[5], away_team: teams[10], home_score: 0, away_score: 3, status: 'Selesai' },
+    { home_team: teams[6], away_team: teams[9], home_score: 4, away_score: 0, status: 'Selesai' },
+    { home_team: teams[7], away_team: teams[8], home_score: 0, away_score: 3, status: 'Selesai' }
+  ]);
+
+  assert.deepEqual(resolved.knockoutRounds[0].fixtures, [
+    { home: teams[0], away: teams[4] },
+    { home: teams[3], away: teams[8] },
+    { home: teams[1], away: teams[10] },
+    { home: teams[2], away: teams[6] }
+  ]);
 });
 
 test('builds SMA playoff fixtures from the current 16-team standings', () => {

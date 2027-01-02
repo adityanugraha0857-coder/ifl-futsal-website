@@ -97,10 +97,10 @@
       seededTeams.set(directCount + index + 1, `Pemenang Playoff ${index + 1}`);
     });
 
-    const sd12Slots = normalizeName(category) === 'sd12'
+    const fixedBracketSlots = ['sd12', 'sma'].includes(normalizeName(category))
       ? [1, 5, 4, 8, 2, 6, 3, 7]
       : bracketSeedPositions(rule.bracketSize);
-    let slots = sd12Slots.map(seed => seededTeams.get(seed));
+    let slots = fixedBracketSlots.map(seed => seededTeams.get(seed));
     const rounds = [];
     while (slots.length >= 2) {
       const name = roundName(slots.length);

@@ -475,9 +475,24 @@ test('stores group results, creates a bracket, and advances winners automaticall
     }
     preparedMatches = (await request('/api/admin/data')).matches
       .filter(match => match.event_id === studentEvent.id);
+    const refreshed = await request(`/api/admin/events/${studentEvent.id}/prepare-playoff-matches`, {
+      method: 'POST',
+      body: JSON.stringify({ event_category: 'SMA' })
+    });
+    assert.deepEqual(refreshed, { ok: true, created: 0, existing: 12, total: 12 });
+    preparedMatches = (await request('/api/admin/data')).matches
+      .filter(match => match.event_id === studentEvent.id);
     const quarterFinals = preparedMatches.filter(match => match.round_name === 'Perempat Final');
     assert.ok(quarterFinals.every(match => !match.home_team.startsWith('Pemenang Playoff') &&
       !match.away_team.startsWith('Pemenang Playoff')));
+    assert.deepEqual(quarterFinals.sort((first, second) =>
+      first.bracket_position - second.bracket_position
+    ).map(match => [match.home_team, match.away_team]), [
+      ['SMA Test 1', 'SMA Test 5'],
+      ['SMA Test 4', 'SMA Test 8'],
+      ['SMA Test 2', 'SMA Test 6'],
+      ['SMA Test 3', 'SMA Test 7']
+    ]);
     for (const match of quarterFinals) await saveKnockoutResult(match);
     preparedMatches = (await request('/api/admin/data')).matches
       .filter(match => match.event_id === studentEvent.id);

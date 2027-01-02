@@ -409,7 +409,17 @@
         fixtures: round.fixtures.map((fixture, index) => {
           const result = actual.fixtures.find(match => Number(match.bracketPosition) === index + 1) ||
             actual.fixtures[index];
-          return result ? { ...fixture, ...result } : fixture;
+          if (!result) return fixture;
+          const hasScore = result.homeScore != null || result.awayScore != null;
+          const hasResolvedParticipants = ![fixture.home, fixture.away].some(team =>
+            /^(pemenang|kalah)\b/i.test(String(team || '').trim())
+          );
+          const usePlannedParticipants = !hasScore && hasResolvedParticipants;
+          return {
+            ...fixture,
+            ...result,
+            ...(usePlannedParticipants ? { home: fixture.home, away: fixture.away } : {})
+          };
         })
       };
     });

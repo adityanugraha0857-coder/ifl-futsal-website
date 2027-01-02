@@ -4197,7 +4197,7 @@ app.post('/api/admin/events/:id/prepare-playoff-matches', requireAdmin, (req, re
     for (const fixture of fixtures) {
       const existingMatch = existing.find(match => {
         if (usedExisting.has(match.id) || roundKey(match.round_name) !== roundKey(fixture.roundName)) return false;
-        const sameBracketSlot = !match.generated_bracket &&
+        const sameBracketSlot =
           Number(match.bracket_round) === fixture.bracketRound &&
           Number(match.bracket_position) === fixture.bracketPosition;
         return sameBracketSlot || sameTeams(match, fixture);
